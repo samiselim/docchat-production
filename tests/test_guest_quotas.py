@@ -155,7 +155,7 @@ def test_guest_size_page_and_chunk_caps(new_guest, settings, pdf_factory):
     settings(guest_max_upload_mb=1, guest_max_pages=2, guest_max_chunks=1, guest_max_documents=10)
     g = new_guest()
     r = upload(g, b"%PDF-" + b"0" * (1024 * 1024 + 10))
-    assert "exceeds the 1 MB limit" in r.text
+    assert r.status_code == 413 and "the upload limit is 1 MB" in r.text
     r = upload(g, pdf_factory(["p1", "p2", "p3"]))
     assert "the limit is 2" in r.text
     r = upload(g, pdf_factory(["page one", "page two"]))  # 2 chunks > cap of 1
@@ -184,7 +184,7 @@ def test_sessions_per_ip_per_day(new_guest, settings):
     new_guest()
     c = TestClient(create_app())
     r = c.post("/guest/start", follow_redirects=False)
-    assert r.status_code == 429 and "limit of guest sessions" in r.text
+    assert r.status_code == 429 and "limit of 2 guest sessions" in r.text
     # Restarting from the same browser also counts (no reset by re-clicking).
 
 

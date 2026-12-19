@@ -1,4 +1,5 @@
-"""Server-rendered HTMX UI. Routes return HTML fragments; errors render inline (HTTP 200).
+"""Server-rendered HTMX UI. Routes return HTML fragments. Expected upload failures render the
+friendly message inline with their real 4xx status (static/app.js swaps 4xx HTML fragments).
 
 Every route resolves a Principal (admin or live guest session) and passes it to the data layer,
 which applies the ownership filters in SQL (app/access.py).
@@ -20,8 +21,8 @@ from app.api import _chunk_counts, read_upload
 from app.config import get_settings
 from app.db import get_session
 from app.demo import SUGGESTED_QUESTIONS
-from app.documents import delete_document, ingest_pdf, list_documents
-from app.ingest import InvalidDocument
+from app.documents import delete_document, ingest_pdf, list_documents, skipped_pages
+from app.ingest import InvalidDocument, describe_pages
 from app.llm import LLMError, LLMRateLimitError, get_llm
 from app.models import GuestSession
 from app.observability import GUEST_LLM_ERRORS, GUEST_LLM_TOKENS, GUEST_QUESTIONS, GUEST_UPLOADS
@@ -39,6 +40,20 @@ def _guest_ctx(session: Session, principal: Principal) -> dict:
         return {}
     guest = session.get(GuestSession, principal.guest_id, populate_existing=True)
     return {"guest": guest_mod.usage(session, guest)} if guest else {}
+
+
+def _upload_message(doc, created: bool) -> str:
+    if not created:
+        return f"{doc.filename} was already uploaded."
+    message = f"Indexed {doc.filename}: {doc.num_pages} pages."
+    skipped = skipped_pages(doc)
+    if skipped:
+        one = len(skipped) == 1
+        message += (
+            f" {'Page' if one else 'Pages'} {describe_pages(skipped)} {'was' if one else 'were'}"
+            " skipped: too complex to extract text from (for example a detailed drawing)."
+        )
+    return message
 
 
 def _documents_ctx(session: Session, principal: Principal) -> dict:
@@ -96,7 +111,7 @@ async def upload(
 ):
     if principal.is_guest:
         return await _guest_upload(request, file, session, principal)
-    error = None
+    error, message, code = None, None, 200
     try:
         data = await read_upload(file)
         doc, created = await run_in_threadpool(
@@ -105,20 +120,13 @@ async def upload(
             file.filename or "document.pdf",
             data,
         )
-        message = (
-            f"Indexed {doc.filename}: {doc.num_pages} pages."
-            if created
-            else f"{doc.filename} was already uploaded."
-        )
+        message = _upload_message(doc, created)
     except HTTPException as exc:
-        error = exc.detail
+        error, code = exc.detail, exc.status_code
     except InvalidDocument as exc:
-        error = str(exc)
-    ctx = _documents_ctx(session, principal) | {
-        "error": error,
-        "message": None if error else message,
-    }
-    return templates.TemplateResponse(request, "partials/documents.html", ctx)
+        error, code = str(exc), 422
+    ctx = _documents_ctx(session, principal) | {"error": error, "message": message}
+    return templates.TemplateResponse(request, "partials/documents.html", ctx, status_code=code)
 
 
 async def _guest_upload(request, file, session, principal):
@@ -126,7 +134,7 @@ async def _guest_upload(request, file, session, principal):
     was actually stored; size, page and chunk caps are the stricter guest values."""
     s = get_settings()
     quota.reserve_upload(session, principal.guest_id)  # raises QuotaExceeded -> 429
-    error, message, created = None, None, False
+    error, message, created, code = None, None, False, 200
     try:
         data = await read_upload(file, max_mb=s.guest_max_upload_mb)
         with quota.processing_slot():  # raises QuotaExceeded -> 429 when busy
@@ -143,15 +151,11 @@ async def _guest_upload(request, file, session, principal):
                 file.filename or "document.pdf",
                 data,
             )
-        message = (
-            f"Indexed {doc.filename}: {doc.num_pages} pages."
-            if created
-            else f"{doc.filename} was already uploaded."
-        )
+        message = _upload_message(doc, created)
     except HTTPException as exc:
-        error = exc.detail
+        error, code = exc.detail, exc.status_code
     except InvalidDocument as exc:
-        error = str(exc)
+        error, code = str(exc), 422
     finally:
         GUEST_UPLOADS.labels(
             "indexed" if created else ("duplicate" if message and not error else "rejected")
@@ -161,7 +165,7 @@ async def _guest_upload(request, file, session, principal):
             quota.release_upload(session, principal.guest_id)
     ctx = _documents_ctx(session, principal) | {"error": error, "message": message}
     ctx |= _guest_ctx(session, principal) | {"oob_status": True}
-    return templates.TemplateResponse(request, "partials/documents.html", ctx)
+    return templates.TemplateResponse(request, "partials/documents.html", ctx, status_code=code)
 
 
 @router.delete("/ui/documents/{document_id}", response_class=HTMLResponse)

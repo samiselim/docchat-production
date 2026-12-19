@@ -2,17 +2,29 @@
 
 import hashlib
 import io
+import logging
 import re
-from dataclasses import dataclass
+import time
+from dataclasses import dataclass, field
 
 from pypdf import PdfReader
-from pypdf.errors import PdfReadError
 
 PDF_MAGIC = b"%PDF-"
 
+log = logging.getLogger(__name__)
+
+NO_TEXT_MESSAGE = (
+    "We couldn't read any text from this PDF. It may be scanned or image-only; text "
+    "recognition (OCR) isn't supported. Upload a PDF with selectable text."
+)
+
 
 class InvalidDocument(ValueError):
-    """Raised when an upload is not a readable PDF."""
+    """An upload that cannot be indexed. The message is user-facing (shown as-is, HTTP 422)."""
+
+
+class NoTextFound(InvalidDocument):
+    """No page yielded any text: scanned/image-only PDFs, or every page failed to extract."""
 
 
 @dataclass(frozen=True)
@@ -32,21 +44,75 @@ def sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def extract_pages(data: bytes) -> list[Page]:
-    """Extract normalized text per page. Raises InvalidDocument for non-PDF or unreadable files."""
+@dataclass(frozen=True)
+class ExtractedPdf:
+    pages: list[Page]
+    # 1-based numbers of pages whose text could not be extracted (pypdf parsing limits or
+    # malformed content). They are indexed as empty pages and reported to the user.
+    skipped_pages: list[int] = field(default_factory=list)
+
+
+def read_pdf(
+    data: bytes, *, max_pages: int | None = None, time_budget_s: float | None = None
+) -> ExtractedPdf:
+    """Extract normalized text per page.
+
+    Raises InvalidDocument (user-facing message) for non-PDF, encrypted, unreadable, too-long or
+    too-slow files. The page count is checked *before* any text is extracted, so an oversized
+    document costs no parsing time. A page that pypdf cannot parse (for example a vector drawing
+    whose content stream exceeds pypdf's anti-DoS token budget) is skipped, not fatal.
+    """
     if not data.startswith(PDF_MAGIC):
-        raise InvalidDocument("File is not a PDF (bad magic bytes).")
+        raise InvalidDocument("This file is not a PDF. Upload a .pdf file.")
     try:
         reader = PdfReader(io.BytesIO(data))
-        if reader.is_encrypted:
-            raise InvalidDocument("Encrypted PDFs are not supported.")
-        pages = [
-            Page(number=i + 1, text=_normalize(page.extract_text() or ""))
-            for i, page in enumerate(reader.pages)
-        ]
-    except PdfReadError as exc:
-        raise InvalidDocument(f"Could not read PDF: {exc}") from exc
-    return pages
+        encrypted = reader.is_encrypted
+        count = 0 if encrypted else len(reader.pages)
+    except Exception as exc:  # pypdf raises many exception types on malformed input
+        log.info("unreadable pdf", extra={"error": type(exc).__name__})
+        raise InvalidDocument(
+            "This PDF could not be read. It may be damaged; try re-exporting it and upload again."
+        ) from exc
+    if encrypted:
+        raise InvalidDocument(
+            "Password-protected PDFs are not supported. Remove the password and upload again."
+        )
+    if max_pages is not None and count > max_pages:
+        raise InvalidDocument(f"This PDF has {count} pages; the limit is {max_pages} pages.")
+
+    deadline = time.monotonic() + time_budget_s if time_budget_s else None
+    pages: list[Page] = []
+    skipped: list[int] = []
+    for i in range(count):
+        if deadline is not None and time.monotonic() > deadline:
+            raise InvalidDocument(
+                f"This PDF took too long to process (more than {time_budget_s:g} seconds). "
+                "Try a smaller or simpler document."
+            )
+        try:
+            text = reader.pages[i].extract_text() or ""
+        except Exception as exc:  # per-page failures must not fail the whole document
+            log.warning("pdf page skipped", extra={"page": i + 1, "error": type(exc).__name__})
+            skipped.append(i + 1)
+            text = ""
+        pages.append(Page(number=i + 1, text=_normalize(text)))
+    return ExtractedPdf(pages=pages, skipped_pages=skipped)
+
+
+def extract_pages(data: bytes) -> list[Page]:
+    """Backwards-compatible wrapper: text per page, no limits."""
+    return read_pdf(data).pages
+
+
+def describe_pages(numbers: list[int], limit: int = 10) -> str:
+    """'3', '3 and 7', '3, 7 and 99', '1, 2, ... and 5 more'."""
+    shown = [str(n) for n in numbers[:limit]]
+    rest = len(numbers) - len(shown)
+    if rest:
+        return f"{', '.join(shown)} and {rest} more"
+    if len(shown) == 1:
+        return shown[0]
+    return f"{', '.join(shown[:-1])} and {shown[-1]}"
 
 
 def _normalize(text: str) -> str:

@@ -12,7 +12,7 @@
     <h2>Documents</h2>
     <form class="upload" hx-post="/ui/upload" hx-encoding="multipart/form-data"
           hx-target="#documents" hx-swap="outerHTML" hx-indicator="#upload-spinner"
-          data-reset-on-success>
+          data-reset-on-success data-max-mb="{{ max_upload_mb }}">
       <label class="drop">
         <input type="file" name="file" accept="application/pdf,.pdf" required>
         <span>Choose a PDF (max {{ max_upload_mb }} MB)</span>

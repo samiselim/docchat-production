@@ -139,6 +139,7 @@ After any rotation: `curl -fsS https://<domain>/readyz` and log in once.
 | Disk filling | `docker system df`; `du -sh backups/*`; Prometheus retention is capped at 2 GB |
 | `oci: command not found` in an SSH session | Add `~/.local/bin` to `PATH` and load `/etc/docchat/backup.env` (see Restore) |
 | Instance create fails with "Out of host capacity" | Run a capacity report per AD and consider the E5 fallback: [deployment record §4](OCI_PRODUCTION_DEPLOYMENT.md#4-terraform-and-the-a1-capacity-incident) |
+| Upload fails or a page is reported as skipped | Expected failures are 4xx with the limit in the message (size 413; pages/text/no text/damaged 422; guest quota 429). Pages pypdf cannot parse (e.g. huge vector drawings) are skipped and named. A 500 is a bug: find it with `docker compose logs app \| grep '"status": 500'`, then the traceback by time. Reproduce with `scripts/test-prod-uploads.sh` (read-only prod stack; `DOCCHAT_REAL_PDF=/path` adds a real file) |
 | Guest limits or capacity messages | `guest_quota_rejections_total{limit=…}` in Grafana "Guest usage"; see the Guest Mode runbook |
 | Brute force on SSH | `sudo fail2ban-client status sshd` |
 | Logs | `docker compose logs app \| jq 'select(.level=="error")'`. Every line has a `request_id`, which is also returned in the `X-Request-ID` header |

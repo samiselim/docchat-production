@@ -28,7 +28,9 @@ def test_ui_upload_list_delete(client, pdf_factory):
 
 def test_ui_upload_error_renders_inline(client):
     r = client.post("/ui/upload", files={"file": ("x.txt", b"hi", "text/plain")})
-    assert r.status_code == 200 and "flash error" in r.text
+    # Real 4xx status; the HTML fragment is still swapped in by static/app.js (htmx:beforeSwap).
+    assert r.status_code == 415 and "flash error" in r.text
+    assert r.headers["content-type"].startswith("text/html")
 
 
 def test_ui_chat_renders_answer_and_sources(client, pdf_factory):
