@@ -14,6 +14,12 @@ class Settings(BaseSettings):
 
     database_url: str = "postgresql+psycopg://docchat:docchat@localhost:5432/docchat"
 
+    # Uploads / ingestion
+    max_upload_mb: int = 10
+    max_pages: int = 300
+    chunk_size: int = 1000
+    chunk_overlap: int = 150
+
 
 @lru_cache
 def get_settings() -> Settings:

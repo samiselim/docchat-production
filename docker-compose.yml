@@ -18,8 +18,18 @@ services:
       timeout: 3s
       retries: 20
 
-  app:
+  migrate:
+    image: docchat:local
     build: .
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-docchat}:${POSTGRES_PASSWORD:-docchat}@db:5432/${POSTGRES_DB:-docchat}
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
+  app:
     image: docchat:local
     env_file:
       - path: .env
@@ -31,6 +41,9 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
 
 volumes:
   pgdata:

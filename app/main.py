@@ -4,6 +4,7 @@ from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 
 from app import db
+from app.api import router as api_router
 from app.config import get_settings
 
 
@@ -25,6 +26,7 @@ def create_app() -> FastAPI:
             status_code=200 if ok else 503,
         )
 
+    app.include_router(api_router)
     return app
 
 

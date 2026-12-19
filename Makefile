@@ -17,7 +17,13 @@ down: ## Stop the local stack
 logs: ## Tail logs
 	docker compose logs -f
 
-test: ## Run tests
+db: ## Start only Postgres (for tests / local dev)
+	docker compose up -d --wait db
+
+migrate: ## Apply DB migrations to the local stack
+	docker compose run --rm app alembic upgrade head
+
+test: db ## Run tests (needs Postgres)
 	uv run pytest
 
 lint: ## Lint + format check

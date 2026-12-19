@@ -1,0 +1,86 @@
+"""JSON API routes."""
+
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, status
+from pydantic import BaseModel
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
+
+from app.config import get_settings
+from app.db import get_session
+from app.documents import delete_document, ingest_pdf, list_documents
+from app.ingest import InvalidDocument
+from app.models import Chunk
+
+router = APIRouter(prefix="/api")
+
+ALLOWED_CONTENT_TYPES = {"application/pdf", "application/x-pdf", "application/octet-stream"}
+
+
+class DocumentOut(BaseModel):
+    id: int
+    filename: str
+    num_pages: int
+    num_chunks: int
+    size_bytes: int
+
+
+async def read_upload(file: UploadFile) -> bytes:
+    """Read an upload, enforcing type and size limits without buffering unbounded data."""
+    max_bytes = get_settings().max_upload_mb * 1024 * 1024
+    if file.content_type not in ALLOWED_CONTENT_TYPES:
+        raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "Only PDF files are accepted.")
+    if not (file.filename or "").lower().endswith(".pdf"):
+        raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "Only .pdf files are accepted.")
+    data = await file.read(max_bytes + 1)
+    if len(data) > max_bytes:
+        raise HTTPException(
+            status.HTTP_413_CONTENT_TOO_LARGE,
+            f"File exceeds the {get_settings().max_upload_mb} MB limit.",
+        )
+    return data
+
+
+def _chunk_counts(session: Session) -> dict[int, int]:
+    rows = session.execute(select(Chunk.document_id, func.count()).group_by(Chunk.document_id))
+    return {doc_id: n for doc_id, n in rows}
+
+
+@router.post("/documents", response_model=DocumentOut, status_code=status.HTTP_201_CREATED)
+async def upload_document(file: UploadFile, session: Session = Depends(get_session)):
+    data = await read_upload(file)
+    try:
+        # Parsing/embedding is CPU-bound: keep it off the event loop.
+        doc, _created = await run_in_threadpool(
+            ingest_pdf, session, file.filename or "document.pdf", data
+        )
+    except InvalidDocument as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+    return DocumentOut(
+        id=doc.id,
+        filename=doc.filename,
+        num_pages=doc.num_pages,
+        num_chunks=len(doc.chunks),
+        size_bytes=doc.size_bytes,
+    )
+
+
+@router.get("/documents", response_model=list[DocumentOut])
+def get_documents(session: Session = Depends(get_session)):
+    counts = _chunk_counts(session)
+    return [
+        DocumentOut(
+            id=d.id,
+            filename=d.filename,
+            num_pages=d.num_pages,
+            num_chunks=counts.get(d.id, 0),
+            size_bytes=d.size_bytes,
+        )
+        for d in list_documents(session)
+    ]
+
+
+@router.delete("/documents/{document_id}", status_code=status.HTTP_204_NO_CONTENT)
+def remove_document(document_id: int, session: Session = Depends(get_session)):
+    if not delete_document(session, document_id):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Document not found.")
