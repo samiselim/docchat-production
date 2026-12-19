@@ -121,7 +121,7 @@ jobs:
         run: docker compose logs --tail 100
 
   terraform:
-    name: Terraform fmt + validate
+    name: Terraform fmt + validate + plan
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -138,6 +138,10 @@ jobs:
             terraform -chdir="$dir" validate
             echo "::endgroup::"
           done
+      - name: terraform plan — AWS (mock credentials, no account)
+        run: scripts/tf-plan-offline.sh aws
+      - name: terraform plan — OCI (dummy key, no account)
+        run: scripts/tf-plan-offline.sh oci
 
   gitleaks:
     name: Secret scan (gitleaks)
