@@ -1,6 +1,7 @@
 import pytest
 
 from app import llm as llm_mod
+from app.access import ADMIN
 from app.llm import LLMRateLimitError, LLMResponse
 from app.rag import NO_CONTEXT_ANSWER, answer_question, build_prompt
 from app.retrieval import RetrievedChunk
@@ -44,7 +45,7 @@ def test_build_prompt_numbers_sources():
 def test_answer_marks_cited_sources(client, db_session, pdf_factory, fake_llm):
     fake = fake_llm()
     _upload(client, pdf_factory(["Terraform stores state remotely.", "Grafana draws dashboards."]))
-    result = answer_question(db_session, "Where does terraform store state?")
+    result = answer_question(db_session, "Where does terraform store state?", principal=ADMIN)
     assert result.answer.endswith("[S1].")
     assert result.citations[0].cited and result.citations[0].page == 1
     assert all(not c.cited for c in result.citations[1:])
@@ -54,7 +55,7 @@ def test_answer_marks_cited_sources(client, db_session, pdf_factory, fake_llm):
 
 def test_no_relevant_context_skips_llm(client, db_session, pdf_factory, fake_llm):
     fake = fake_llm()
-    assert answer_question(db_session, "anything").answer == NO_CONTEXT_ANSWER
+    assert answer_question(db_session, "anything", principal=ADMIN).answer == NO_CONTEXT_ANSWER
     assert fake.calls == []
 
 

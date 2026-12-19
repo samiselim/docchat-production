@@ -6,6 +6,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
+from app.access import ADMIN
 from app.config import get_settings
 from app.db import get_session
 from app.documents import delete_document, ingest_pdf, list_documents
@@ -61,7 +62,7 @@ async def upload_document(file: UploadFile, session: Session = Depends(get_sessi
     try:
         # Parsing/embedding is CPU-bound: keep it off the event loop.
         doc, _created = await run_in_threadpool(
-            ingest_pdf, session, file.filename or "document.pdf", data
+            ingest_pdf, session, file.filename or "document.pdf", data, principal=ADMIN
         )
     except InvalidDocument as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
@@ -85,13 +86,13 @@ def get_documents(session: Session = Depends(get_session)):
             num_chunks=counts.get(d.id, 0),
             size_bytes=d.size_bytes,
         )
-        for d in list_documents(session)
+        for d in list_documents(session, principal=ADMIN)
     ]
 
 
 @router.delete("/documents/{document_id}", status_code=status.HTTP_204_NO_CONTENT)
 def remove_document(document_id: int, session: Session = Depends(get_session)):
-    if not delete_document(session, document_id):
+    if not delete_document(session, document_id, principal=ADMIN):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Document not found.")
 
 
@@ -116,7 +117,14 @@ class SearchHit(BaseModel):
     dependencies=[Depends(rate_limit("search", "rate_limit"))],
 )
 def search_chunks(body: SearchIn, session: Session = Depends(get_session)):
-    hits = search(session, body.query, body.top_k, body.document_ids, get_settings().min_score)
+    hits = search(
+        session,
+        body.query,
+        body.top_k,
+        body.document_ids,
+        get_settings().min_score,
+        principal=ADMIN,
+    )
     return [SearchHit(**h.__dict__) for h in hits]
 
 
@@ -149,7 +157,7 @@ class ChatOut(BaseModel):
 )
 def chat(body: ChatIn, session: Session = Depends(get_session)):
     try:
-        result = answer_question(session, body.question, body.document_ids)
+        result = answer_question(session, body.question, body.document_ids, principal=ADMIN)
     except LLMRateLimitError as exc:
         raise HTTPException(
             status.HTTP_429_TOO_MANY_REQUESTS, exc.user_message, headers={"Retry-After": "60"}
