@@ -1,5 +1,6 @@
 """FastAPI application entrypoint."""
 
+import asyncio
 import logging
 import secrets
 from collections.abc import AsyncIterator
@@ -10,16 +11,26 @@ from fastapi import Depends, FastAPI
 from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
+from starlette.concurrency import run_in_threadpool
 from starlette.middleware.sessions import SessionMiddleware
 
 from app import db
 from app.api import router as api_router
+from app.cleanup import cleanup_loop
 from app.config import get_settings
+from app.demo import ensure_demo_document
 from app.embeddings import get_embedder
+from app.guest import router as guest_router
 from app.llm import get_llm
-from app.observability import RequestContextMiddleware, configure_logging
+from app.observability import (
+    GUEST_QUOTA_REJECTIONS,
+    RequestContextMiddleware,
+    configure_logging,
+)
+from app.quota import QuotaExceeded
 from app.security import (
     NotAuthenticated,
+    OriginCheckMiddleware,
     auth_enabled,
     not_authenticated_handler,
     require_api_auth,
@@ -47,7 +58,15 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     )
     if not auth_enabled():
         log.warning("ADMIN_PASSWORD not set: authentication is DISABLED (local dev only)")
+    if settings.guest_mode_enabled and settings.guest_demo_enabled:
+        try:  # local embeddings only: no LLM call, no API credits
+            await run_in_threadpool(ensure_demo_document)
+        except Exception:
+            log.exception("demo document initialization failed; guests can still upload PDFs")
+    # Always runs (even with guest mode off) so leftover expired guest data is still purged.
+    cleaner = asyncio.create_task(cleanup_loop(settings.guest_cleanup_interval_minutes * 60))
     yield
+    cleaner.cancel()
     log.info("shutdown")
 
 
@@ -71,12 +90,14 @@ def create_app() -> FastAPI:
         same_site="lax",
         https_only=settings.is_production,
     )
+    app.add_middleware(OriginCheckMiddleware)
     # Added last => outermost: sees every request, including auth failures.
     app.add_middleware(
         RequestContextMiddleware,
         max_body_bytes=(settings.max_upload_mb + 1) * 1024 * 1024,
     )
     app.add_exception_handler(NotAuthenticated, not_authenticated_handler)
+    app.add_exception_handler(QuotaExceeded, quota_exceeded_handler)
 
     @app.get("/healthz", tags=["ops"])
     def healthz() -> dict:
@@ -107,9 +128,17 @@ def create_app() -> FastAPI:
 
     app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
     app.include_router(auth_router)
+    app.include_router(guest_router)
     app.include_router(api_router, dependencies=[Depends(require_api_auth)])
     app.include_router(ui_router)
     return app
+
+
+def quota_exceeded_handler(request, exc: QuotaExceeded) -> JSONResponse:
+    GUEST_QUOTA_REJECTIONS.labels(exc.limit).inc()
+    log.info("guest quota rejection", extra={"limit": exc.limit})
+    # HTMX surfaces `detail` as a toast (static/app.js); API-style clients get the same JSON.
+    return JSONResponse({"detail": exc.message, "limit": exc.limit}, status_code=429)
 
 
 def _version() -> str:

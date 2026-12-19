@@ -68,7 +68,11 @@ def db_session(migrated_db):
     from app.db import get_engine, get_sessionmaker
 
     with get_engine().begin() as conn:
-        conn.execute(text("TRUNCATE documents RESTART IDENTITY CASCADE"))
+        conn.execute(
+            text(
+                "TRUNCATE documents, guest_sessions, guest_quota_counters RESTART IDENTITY CASCADE"
+            )
+        )
     with get_sessionmaker()() as session:
         yield session
 

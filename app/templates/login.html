@@ -1,11 +1,30 @@
 {% extends "base.html" %}
 {% block title %}Sign in · docchat{% endblock %}
 {% block content %}
-<form class="panel login" method="post" action="/login">
-  <h2>Sign in</h2>
-  {% if error %}<div class="flash error" role="alert">{{ error }}</div>{% endif %}
-  <label for="password" class="docmeta">Admin password</label>
-  <input id="password" type="password" name="password" autocomplete="current-password" required autofocus>
-  <button type="submit">Sign in</button>
-</form>
+<div class="login {% if guest_enabled %}login-grid{% endif %}">
+  {% if expired %}<div class="flash error span-all" role="alert">Your guest session has expired. Start a new one to keep exploring.</div>{% endif %}
+  {% if ended %}<div class="flash ok span-all" role="status">Guest session ended. Your uploads have been deleted.</div>{% endif %}
+  {% if guest_enabled %}
+  <form class="panel login-card guest-card" method="post" action="/guest/start">
+    <h2>Try DocChat</h2>
+    <p class="lead">No registration required. Continue as a guest and chat with a sample document or your own PDF.</p>
+    {% if guest_error %}<div class="flash error" role="alert">{{ guest_error }}</div>{% endif %}
+    <ul class="limits">
+      <li>{{ guest_limits.questions }} questions per session</li>
+      <li>{{ guest_limits.documents }} PDF uploads (max {{ guest_limits.upload_mb }} MB, {{ guest_limits.pages }} pages each)</li>
+      <li>Session lasts {{ guest_ttl }} minutes, then everything is deleted</li>
+    </ul>
+    <button type="submit">Continue as Guest</button>
+    {% include "partials/privacy_notice.html" %}
+  </form>
+  {% endif %}
+  <form class="panel login-card" method="post" action="/login">
+    <h2>Sign in</h2>
+    {% if guest_enabled %}<p class="docmeta">Administrator access.</p>{% endif %}
+    {% if error %}<div class="flash error" role="alert">{{ error }}</div>{% endif %}
+    <label for="password" class="docmeta">Admin password</label>
+    <input id="password" type="password" name="password" autocomplete="current-password" required {% if not guest_enabled %}autofocus{% endif %}>
+    <button type="submit" {% if guest_enabled %}class="secondary"{% endif %}>Sign In</button>
+  </form>
+</div>
 {% endblock %}

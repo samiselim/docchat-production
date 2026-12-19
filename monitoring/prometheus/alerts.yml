@@ -42,3 +42,17 @@ groups:
         labels: { severity: warning }
         annotations:
           summary: LLM p95 latency above 20s
+
+  - name: docchat-guest
+    rules:
+      - alert: GuestCleanupFailing
+        expr: increase(guest_cleanup_runs_total{result="failure"}[1h]) > 2
+        labels: { severity: warning }
+        annotations:
+          summary: Guest data cleanup keeps failing; expired guest data is not being deleted
+
+      - alert: GuestCapacityExhausted
+        expr: increase(guest_quota_rejections_total{limit="global_questions"}[1h]) > 0
+        labels: { severity: info }
+        annotations:
+          summary: Daily guest question capacity reached (GUEST_GLOBAL_DAILY_QUESTIONS)

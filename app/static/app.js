@@ -31,4 +31,29 @@
   });
 
   document.addEventListener("htmx:sendError", () => toast("Network error: is the server reachable?"));
+
+  // Guest session countdown (server-rendered seconds; the server enforces expiry regardless).
+  let deadline = null;
+  function syncCountdown() {
+    const el = document.querySelector("[data-expires-in]");
+    if (!el) return;
+    deadline = Date.now() + Number(el.dataset.expiresIn) * 1000;
+    renderCountdown();
+  }
+  function renderCountdown() {
+    const el = document.querySelector("[data-expires-in]");
+    if (!el || deadline === null) return;
+    const left = Math.max(0, Math.round((deadline - Date.now()) / 1000));
+    const strong = el.querySelector("strong");
+    if (left === 0) {
+      strong.textContent = "now";
+      window.location.assign("/login?expired=1");
+      return;
+    }
+    strong.textContent = left >= 120 ? `${Math.ceil(left / 60)} minutes` : `${left} seconds`;
+    el.classList.toggle("ending", left < 120);
+  }
+  document.addEventListener("DOMContentLoaded", syncCountdown);
+  document.addEventListener("htmx:afterSettle", syncCountdown); // after OOB status refresh
+  setInterval(renderCountdown, 1000);
 })();

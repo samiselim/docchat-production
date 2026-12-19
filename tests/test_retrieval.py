@@ -1,3 +1,4 @@
+from app.access import ADMIN
 from app.retrieval import search
 
 
@@ -19,7 +20,7 @@ def test_search_ranks_relevant_chunk_first(client, db_session, pdf_factory):
         ),
         "mixed.pdf",
     )
-    hits = search(db_session, "Where does terraform store state?", top_k=3)
+    hits = search(db_session, "Where does terraform store state?", top_k=3, principal=ADMIN)
     assert hits[0].page == 1
     assert "Terraform" in hits[0].content
     assert hits[0].filename == "mixed.pdf"
@@ -29,15 +30,15 @@ def test_search_ranks_relevant_chunk_first(client, db_session, pdf_factory):
 def test_search_top_k_and_document_scope(client, db_session, pdf_factory):
     a = _upload(client, pdf_factory(["grafana dashboards"] * 4), "a.pdf")
     b = _upload(client, pdf_factory(["grafana alerts"]), "b.pdf")
-    assert len(search(db_session, "grafana", top_k=2)) == 2
-    scoped = search(db_session, "grafana", top_k=10, document_ids=[b])
+    assert len(search(db_session, "grafana", top_k=2, principal=ADMIN)) == 2
+    scoped = search(db_session, "grafana", top_k=10, document_ids=[b], principal=ADMIN)
     assert {h.document_id for h in scoped} == {b}
     assert a != b
 
 
 def test_search_min_score_filters_noise(client, db_session, pdf_factory):
     _upload(client, pdf_factory(["kubernetes pods"]), "k.pdf")
-    assert search(db_session, "zebra savanna", top_k=5, min_score=0.5) == []
+    assert search(db_session, "zebra savanna", top_k=5, min_score=0.5, principal=ADMIN) == []
 
 
 def test_search_endpoint(client, pdf_factory):

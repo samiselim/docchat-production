@@ -113,6 +113,20 @@ Backups use an **instance principal**, so there are no OCI keys on the server to
 
 After any rotation: `curl -fsS https://<domain>/readyz` and log in once.
 
+## Guest Mode
+
+- **Disable immediately**: set `GUEST_MODE_ENABLED=false` in `/opt/docchat/.env`, then recreate
+  the app with the same compose files `deploy.sh` uses (a `restart` does not reload `.env`).
+  No rebuild and no migration are needed.
+- **Purge guest data now**: `IMAGE_TAG=$(cat .deploy/current_tag) docker compose -f
+  docker-compose.prod.yml exec -T app python -c "from app.cleanup import cleanup_expired;
+  print(cleanup_expired())"`. This only removes ended
+  or expired guest sessions; admin and demo data are never touched.
+- **App rollback with guest data present**: the previous release shows guest and demo documents
+  to the admin. Disable guest mode first.
+- Full procedures: [GUEST_MODE_DEPLOYMENT_RUNBOOK.md](GUEST_MODE_DEPLOYMENT_RUNBOOK.md) ·
+  design: [GUEST_MODE.md](GUEST_MODE.md).
+
 ## Triage cheatsheet
 
 | Symptom | Look at |
@@ -125,5 +139,6 @@ After any rotation: `curl -fsS https://<domain>/readyz` and log in once.
 | Disk filling | `docker system df`; `du -sh backups/*`; Prometheus retention is capped at 2 GB |
 | `oci: command not found` in an SSH session | Add `~/.local/bin` to `PATH` and load `/etc/docchat/backup.env` (see Restore) |
 | Instance create fails with "Out of host capacity" | Run a capacity report per AD and consider the E5 fallback: [deployment record §4](OCI_PRODUCTION_DEPLOYMENT.md#4-terraform-and-the-a1-capacity-incident) |
+| Guest limits or capacity messages | `guest_quota_rejections_total{limit=…}` in Grafana "Guest usage"; see the Guest Mode runbook |
 | Brute force on SSH | `sudo fail2ban-client status sshd` |
 | Logs | `docker compose logs app \| jq 'select(.level=="error")'`. Every line has a `request_id`, which is also returned in the `X-Request-ID` header |

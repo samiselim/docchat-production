@@ -20,6 +20,7 @@ rollback, nightly off-site backups, and Prometheus/Grafana/Uptime Kuma.
 | **App** | FastAPI · HTMX · SQLAlchemy/Alembic · Postgres 17 + pgvector (HNSW) · fastembed `bge-small-en-v1.5` (local, CPU) |
 | **LLM** | Provider-agnostic over plain HTTPS: **Gemini** (free tier, default) · Anthropic · OpenAI · mock (no key) |
 | **Ops** | `/healthz` · `/readyz` (migration-aware) · `/metrics` · JSON logs with request IDs · rate limiting · upload limits · admin auth · CSP |
+| **Guest Mode** | Optional, off by default: anonymous 30-minute sessions with isolated data, atomic quotas, automatic cleanup and a built-in sample document ([docs/GUEST_MODE.md](docs/GUEST_MODE.md)) |
 | **Infra** | Oracle Cloud Always Free A1 (ARM) · Terraform · cloud-init · Traefik v3 + Let's Encrypt · DuckDNS · GHCR |
 | **Alt infra** | AWS ECS Fargate (ARM64) + ALB + RDS. Same image, plan-only in CI |
 
@@ -145,6 +146,8 @@ accounts, is in **[docs/SETUP_STEPS.md](docs/SETUP_STEPS.md)**.
 6. **Ship:** push to `main`. Until step 4 is done, the deploy job is *skipped*, not failed.
 
 ![terraform plan for OCI and AWS without any cloud account](docs/assets/terraform-plan.gif)
+
+Guest Mode release and rollback: [docs/GUEST_MODE_DEPLOYMENT_RUNBOOK.md](docs/GUEST_MODE_DEPLOYMENT_RUNBOOK.md).
 
 Day-2 operations (deploy, rollback, restore, rotating secrets, triage) are in
 **[docs/RUNBOOK.md](docs/RUNBOOK.md)**. The record of the actual first production deployment

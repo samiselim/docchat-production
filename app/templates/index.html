@@ -2,11 +2,12 @@
 {% block nav %}
 <div class="meta">
   <span class="pill" title="LLM provider">{{ provider }} · {{ model }}</span>
-  {% if auth_enabled %}<form method="post" action="/logout"><button class="link">Log out</button></form>{% endif %}
+  {% if auth_enabled and not is_guest %}<form method="post" action="/logout"><button class="link">Log out</button></form>{% endif %}
 </div>
 {% endblock %}
 {% block content %}
-<main class="layout">
+{% if is_guest %}{% include "partials/guest_status.html" %}{% endif %}
+<main class="layout{% if is_guest %} with-guest-bar{% endif %}">
   <aside class="panel">
     <h2>Documents</h2>
     <form class="upload" hx-post="/ui/upload" hx-encoding="multipart/form-data"
@@ -19,6 +20,9 @@
       <button type="submit">Upload &amp; index</button>
       <span id="upload-spinner" class="htmx-indicator">Indexing…</span>
     </form>
+    {% if is_guest and demo_available and not demo_enabled %}
+    <button class="secondary wide" hx-post="/guest/demo" hx-disabled-elt="this">Try Sample Document</button>
+    {% endif %}
     {% include "partials/documents.html" %}
   </aside>
 
@@ -26,15 +30,25 @@
     <h2>Chat</h2>
     <div id="messages" class="messages">
       <div class="hint">Ask a question about your documents. Answers cite their sources like <code>[S1]</code>.</div>
+      {% if suggestions %}
+      <div class="suggestions" aria-label="Suggested questions">
+        <span class="docmeta">Try asking about the sample document:</span>
+        {% for q in suggestions %}
+        <button type="button" class="chip" hx-post="/ui/chat" hx-vals='{"question": {{ q | tojson }}}'
+                hx-target="#messages" hx-swap="beforeend scroll:bottom">{{ q }}</button>
+        {% endfor %}
+      </div>
+      {% endif %}
     </div>
     <form class="ask" hx-post="/ui/chat" hx-target="#messages" hx-swap="beforeend scroll:bottom"
           hx-indicator="#ask-spinner" hx-disabled-elt="find button"
           data-reset-on-success>
       <input name="question" placeholder="e.g. What does the document say about backups?"
-             maxlength="2000" required autocomplete="off">
+             maxlength="2000" required autocomplete="off" dir="auto">
       <button type="submit">Ask</button>
       <span id="ask-spinner" class="htmx-indicator">Thinking…</span>
     </form>
+    {% if is_guest %}{% include "partials/privacy_notice.html" %}{% endif %}
   </section>
 </main>
 {% endblock %}

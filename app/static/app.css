@@ -56,3 +56,34 @@ input[type=text], input:not([type]), input[type=password] { font: inherit; color
 .login { max-width: 360px; margin: 12vh auto; display: grid; gap: 12px; }
 .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--err);
   color: #fff; padding: 10px 16px; border-radius: 8px; font-size: 14px; box-shadow: 0 4px 16px rgb(0 0 0 / .2); }
+.login-card { display: grid; gap: 12px; }
+
+/* ---------------------------------------------------------------- guest mode */
+button.secondary { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
+button.wide { width: 100%; margin-bottom: 14px; }
+.login-grid { max-width: 820px; display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+.login-grid .span-all { grid-column: 1 / -1; }
+@media (max-width: 800px) { .login-grid { grid-template-columns: 1fr; margin: 4vh auto; padding: 0 16px; } }
+.lead { margin: 0; line-height: 1.5; }
+.limits { margin: 0; padding-left: 18px; color: var(--muted); font-size: 13px; line-height: 1.7; }
+.guest-bar { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; justify-content: space-between;
+  max-width: 1152px; margin: 16px auto 0; padding: 10px 16px; background: var(--panel);
+  border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: var(--radius); }
+.guest-badge { font-weight: 700; display: flex; align-items: center; gap: 8px; }
+.guest-badge .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+.guest-usage { display: flex; flex-wrap: wrap; gap: 4px 18px; list-style: none; margin: 0; padding: 0;
+  font-size: 13px; color: var(--muted); }
+.guest-usage strong { color: var(--ink); }
+.guest-countdown.ending strong { color: var(--err); }
+.guest-end button { padding: 6px 12px; }
+.layout.with-guest-bar { height: calc(100vh - 58px - 74px); }
+@media (max-width: 800px) { .guest-bar { margin: 12px; } .layout.with-guest-bar { height: auto; } }
+.suggestions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 4px; }
+.chip { background: var(--bg); color: var(--ink); border: 1px solid var(--line); border-radius: 99px;
+  padding: 6px 12px; font-weight: 500; font-size: 13px; }
+.chip:hover { border-color: var(--accent); color: var(--accent); }
+.privacy { font-size: 12px; color: var(--muted); margin-top: 10px; }
+.privacy summary { cursor: pointer; }
+.privacy ul { padding-left: 18px; line-height: 1.6; }
+.doclist .pill { white-space: nowrap; }
+@media (max-width: 1200px) { .guest-bar { margin: 16px 24px 0; } }

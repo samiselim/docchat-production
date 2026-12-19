@@ -9,8 +9,12 @@
         <div class="docname" title="{{ d.filename }}">{{ d.filename }}</div>
         <div class="docmeta">{{ d.num_pages }} pages · {{ counts.get(d.id, 0) }} chunks · {{ (d.size_bytes / 1024) | round(0) | int }} KB</div>
       </div>
+      {% if d.owner_type == "demo" %}
+      <span class="pill" title="Shared sample document">Sample · read-only</span>
+      {% else %}
       <button class="link danger" hx-delete="/ui/documents/{{ d.id }}" hx-target="#documents"
               hx-swap="outerHTML" hx-confirm="Delete {{ d.filename }}?">Delete</button>
+      {% endif %}
     </li>
     {% endfor %}
   </ul>
@@ -18,3 +22,4 @@
   <p class="empty">No documents yet. Upload a PDF to get started.</p>
   {% endif %}
 </div>
+{% if guest and oob_status %}{% with oob = true %}{% include "partials/guest_status.html" %}{% endwith %}{% endif %}
