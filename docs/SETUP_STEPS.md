@@ -161,6 +161,13 @@ evidence to keep, is in [OCI_PRODUCTION_DEPLOYMENT.md §11](OCI_PRODUCTION_DEPLO
 - Restrict `ssh_allowed_cidr` if you move deploys to a self-hosted runner.
 - Rotate secrets on a schedule: see [RUNBOOK.md](RUNBOOK.md#rotate-secrets).
 
+## 11. Optional: Guest Mode (public demo access)
+Lets visitors try the app without credentials, with isolated temporary data and strict quotas.
+It is off by default. Deploy the release with it off, then set `GUEST_MODE_ENABLED=true` in
+`/opt/docchat/.env` and **recreate** the app container. See
+[GUEST_MODE.md](GUEST_MODE.md) and the step-by-step
+[GUEST_MODE_DEPLOYMENT_RUNBOOK.md](GUEST_MODE_DEPLOYMENT_RUNBOOK.md).
+
 ## Tear down
 ```bash
 make destroy     # asks for confirmation; deletes the VM, network and backup bucket
