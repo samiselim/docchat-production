@@ -59,7 +59,8 @@ def ui_upload(client, pdf, name="doc.pdf"):
 
 
 def doc_ids(db, **filters):
-    stmt = select(Document.id)
+    """IDs of private documents (the shared demo, created at startup, is excluded)."""
+    stmt = select(Document.id).where(Document.owner_type != "demo")
     for k, v in filters.items():
         stmt = stmt.where(getattr(Document, k) == v)
     return list(db.scalars(stmt))

@@ -14,7 +14,7 @@ from datetime import timedelta
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
@@ -154,6 +154,32 @@ async def end(request: Request, db: Session = Depends(get_session)):
         # Purge right away (best effort); the periodic job retries anything still in use.
         await run_in_threadpool(cleanup_expired, hash_token(token))
     return RedirectResponse("/login?ended=1", status_code=status.HTTP_303_SEE_OTHER)
+
+
+@router.post("/demo", dependencies=[Depends(require_guest_mode)])
+async def try_demo(request: Request, db: Session = Depends(get_session)):
+    """Opt this guest session into the shared, read-only sample document."""
+    from app.demo import demo_document_id, ensure_demo_document
+
+    guest = active_session(db, request.session.get(SESSION_KEY))
+    if guest is None:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Your guest session has expired.")
+    if not get_settings().guest_demo_enabled:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "The sample document is not available.")
+    if demo_document_id() is None:  # normally created at startup
+        try:
+            await run_in_threadpool(ensure_demo_document)
+        except Exception as exc:
+            log.exception("demo document initialization failed")
+            raise HTTPException(
+                status.HTTP_503_SERVICE_UNAVAILABLE,
+                "The sample document is temporarily unavailable. Please upload a PDF instead.",
+            ) from exc
+    db.execute(update(GuestSession).where(GuestSession.id == guest.id).values(demo_enabled=True))
+    db.commit()
+    if request.headers.get("hx-request"):
+        return Response(status_code=204, headers={"HX-Refresh": "true"})
+    return RedirectResponse("/", status_code=status.HTTP_303_SEE_OTHER)
 
 
 @router.get("/session", dependencies=[Depends(require_guest_mode)])

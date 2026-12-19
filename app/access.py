@@ -26,7 +26,7 @@ from app.security import NotAuthenticated, is_authenticated
 
 @dataclass(frozen=True)
 class Principal:
-    kind: Literal["admin", "guest"]
+    kind: Literal["admin", "guest", "demo"]
     guest_id: str | None = None
     demo_enabled: bool = False
 
@@ -40,10 +40,13 @@ class Principal:
 
 
 ADMIN = Principal(kind="admin")
+DEMO = Principal(kind="demo")  # internal: only used to create the shared demo document
 
 
 def readable(principal: Principal) -> ColumnElement[bool]:
     """Documents the principal may list, search and use as RAG context."""
+    if principal.kind == "demo":
+        return Document.owner_type == OWNER_DEMO
     if not principal.is_guest:
         return Document.owner_type == OWNER_ADMIN
     own = and_(Document.owner_type == OWNER_GUEST, Document.guest_session_id == principal.guest_id)
@@ -53,6 +56,8 @@ def readable(principal: Principal) -> ColumnElement[bool]:
 
 def writable(principal: Principal) -> ColumnElement[bool]:
     """Documents the principal may delete. The shared demo document is never writable."""
+    if principal.kind == "demo":
+        return false()
     if not principal.is_guest:
         return Document.owner_type == OWNER_ADMIN
     return and_(Document.owner_type == OWNER_GUEST, Document.guest_session_id == principal.guest_id)
@@ -62,6 +67,8 @@ def owner_fields(principal: Principal) -> dict:
     """Column values for a document created by this principal."""
     if principal.is_guest:
         return {"owner_type": OWNER_GUEST, "guest_session_id": principal.guest_id}
+    if principal.kind == "demo":
+        return {"owner_type": OWNER_DEMO, "guest_session_id": None}
     return {"owner_type": OWNER_ADMIN, "guest_session_id": None}
 
 
