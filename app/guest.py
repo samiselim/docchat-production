@@ -1,0 +1,126 @@
+"""Guest mode: anonymous, temporary, server-side sessions.
+
+Flow: POST /guest/start -> a 256-bit random token goes into the existing signed, HttpOnly session
+cookie; only its SHA-256 is stored in `guest_sessions`. Every request re-validates the row
+(not ended, `expires_at > now()` evaluated by Postgres), so expiry is enforced on the backend
+even if the cookie lives on. Guests never hold the admin flag and cannot call /api/*.
+"""
+
+import hashlib
+import hmac
+import logging
+import secrets
+from datetime import timedelta
+
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi.responses import JSONResponse, RedirectResponse
+from sqlalchemy import func, select, update
+from sqlalchemy.orm import Session
+
+from app.config import get_settings
+from app.db import get_session
+from app.models import GuestSession
+from app.ratelimit import rate_limit
+
+log = logging.getLogger(__name__)
+
+SESSION_KEY = "guest"  # key in the signed session cookie holding the raw token
+router = APIRouter(prefix="/guest", include_in_schema=False)
+
+
+def guest_enabled() -> bool:
+    return get_settings().guest_mode_enabled
+
+
+def hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def hash_ip(ip: str) -> str:
+    """Keyed hash so raw client IPs are never stored."""
+    key = get_settings().session_secret.get_secret_value() or "docchat-local-dev"
+    return hmac.new(key.encode(), ip.encode(), hashlib.sha256).hexdigest()
+
+
+def client_ip(request: Request) -> str:
+    # request.client is set by uvicorn's proxy-headers handling. In production the app port is
+    # reachable only through Traefik, which replaces client-supplied X-Forwarded-For headers.
+    return request.client.host if request.client else "unknown"
+
+
+def create_session(db: Session, ip: str) -> tuple[str, GuestSession]:
+    token = secrets.token_urlsafe(32)
+    ttl = timedelta(minutes=get_settings().guest_session_ttl_minutes)
+    guest = GuestSession(id=hash_token(token), ip_hash=hash_ip(ip), expires_at=func.now() + ttl)
+    db.add(guest)
+    db.commit()
+    db.refresh(guest)
+    return token, guest
+
+
+def active_session(db: Session, token: str | None) -> GuestSession | None:
+    if not token or not guest_enabled():
+        return None
+    return db.scalar(
+        select(GuestSession).where(
+            GuestSession.id == hash_token(token),
+            GuestSession.ended_at.is_(None),
+            GuestSession.expires_at > func.now(),
+        )
+    )
+
+
+def end_session(db: Session, token: str | None) -> bool:
+    """Mark a session ended (access is denied immediately). Returns True if it was active."""
+    if not token:
+        return False
+    result = db.execute(
+        update(GuestSession)
+        .where(GuestSession.id == hash_token(token), GuestSession.ended_at.is_(None))
+        .values(ended_at=func.now())
+    )
+    db.commit()
+    return result.rowcount > 0
+
+
+def seconds_left(db: Session, guest: GuestSession) -> int:
+    remaining = db.scalar(select(func.extract("epoch", guest.expires_at - func.now())))
+    return max(0, int(remaining or 0))
+
+
+def require_guest_mode() -> None:
+    if not guest_enabled():
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Not Found")
+
+
+@router.post(
+    "/start",
+    dependencies=[
+        Depends(require_guest_mode),
+        Depends(rate_limit("guest-start", "login_rate_limit")),
+    ],
+)
+def start(request: Request, db: Session = Depends(get_session)):
+    # Session fixation protection: drop any previous identity (admin flag or older guest token)
+    # before issuing a brand-new server-generated token.
+    end_session(db, request.session.get(SESSION_KEY))
+    request.session.clear()
+    token, _ = create_session(db, client_ip(request))
+    request.session[SESSION_KEY] = token
+    log.info("guest session started")
+    return RedirectResponse("/", status_code=status.HTTP_303_SEE_OTHER)
+
+
+@router.post("/end")
+def end(request: Request, db: Session = Depends(get_session)):
+    end_session(db, request.session.get(SESSION_KEY))
+    request.session.clear()
+    return RedirectResponse("/login?ended=1", status_code=status.HTTP_303_SEE_OTHER)
+
+
+@router.get("/session", dependencies=[Depends(require_guest_mode)])
+def session_status(request: Request, db: Session = Depends(get_session)):
+    guest = active_session(db, request.session.get(SESSION_KEY))
+    if guest is None:
+        return JSONResponse({"active": False}, status_code=status.HTTP_401_UNAUTHORIZED)
+    return {"active": True, "seconds_left": seconds_left(db, guest)}

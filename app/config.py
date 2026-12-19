@@ -2,7 +2,7 @@
 
 from functools import lru_cache
 
-from pydantic import SecretStr, model_validator
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -23,6 +23,10 @@ class Settings(BaseSettings):
     # Rate limits (per client IP, sliding window)
     rate_limit: str = "30/minute"
     login_rate_limit: str = "5/minute"
+
+    # Guest mode (anonymous, temporary, isolated sessions). Disabled by default.
+    guest_mode_enabled: bool = False
+    guest_session_ttl_minutes: int = Field(default=30, ge=5, le=1440)
 
     # Uploads / ingestion
     max_upload_mb: int = 10
@@ -52,6 +56,14 @@ class Settings(BaseSettings):
     @property
     def is_production(self) -> bool:
         return self.environment.lower() in {"prod", "production"}
+
+    @model_validator(mode="after")
+    def _guest_guards(self) -> "Settings":
+        # Without an admin password every visitor is already the admin; guest isolation would be
+        # meaningless, so refuse the combination outright.
+        if self.guest_mode_enabled and not self.admin_password.get_secret_value():
+            raise ValueError("GUEST_MODE_ENABLED=true requires ADMIN_PASSWORD to be set")
+        return self
 
     @model_validator(mode="after")
     def _production_guards(self) -> "Settings":

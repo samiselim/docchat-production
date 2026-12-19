@@ -16,10 +16,12 @@ from app import db
 from app.api import router as api_router
 from app.config import get_settings
 from app.embeddings import get_embedder
+from app.guest import router as guest_router
 from app.llm import get_llm
 from app.observability import RequestContextMiddleware, configure_logging
 from app.security import (
     NotAuthenticated,
+    OriginCheckMiddleware,
     auth_enabled,
     not_authenticated_handler,
     require_api_auth,
@@ -71,6 +73,7 @@ def create_app() -> FastAPI:
         same_site="lax",
         https_only=settings.is_production,
     )
+    app.add_middleware(OriginCheckMiddleware)
     # Added last => outermost: sees every request, including auth failures.
     app.add_middleware(
         RequestContextMiddleware,
@@ -107,6 +110,7 @@ def create_app() -> FastAPI:
 
     app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
     app.include_router(auth_router)
+    app.include_router(guest_router)
     app.include_router(api_router, dependencies=[Depends(require_api_auth)])
     app.include_router(ui_router)
     return app
