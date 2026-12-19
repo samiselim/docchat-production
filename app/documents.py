@@ -6,6 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
+from app.embeddings import get_embedder
 from app.ingest import InvalidDocument, chunk_pages, extract_pages, sha256
 from app.models import Chunk, Document
 
@@ -33,7 +34,11 @@ def ingest_pdf(session: Session, filename: str, data: bytes) -> tuple[Document, 
         size_bytes=len(data),
         num_pages=len(pages),
     )
-    doc.chunks = [Chunk(ordinal=c.ordinal, page=c.page, content=c.content) for c in text_chunks]
+    vectors = get_embedder().embed_documents([c.content for c in text_chunks])
+    doc.chunks = [
+        Chunk(ordinal=c.ordinal, page=c.page, content=c.content, embedding=v)
+        for c, v in zip(text_chunks, vectors, strict=True)
+    ]
     session.add(doc)
     session.commit()
     log.info(

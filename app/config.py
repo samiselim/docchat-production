@@ -20,6 +20,11 @@ class Settings(BaseSettings):
     chunk_size: int = 1000
     chunk_overlap: int = 150
 
+    # Embeddings (local, CPU)
+    embedding_provider: str = "fastembed"  # fastembed | fake (tests)
+    embedding_model: str = "BAAI/bge-small-en-v1.5"
+    embedding_cache_dir: str | None = None
+
 
 @lru_cache
 def get_settings() -> Settings:

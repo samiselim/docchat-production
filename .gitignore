@@ -31,3 +31,4 @@ data/
 backups/
 *.dump
 .DS_Store
+.cache/

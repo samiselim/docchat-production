@@ -12,3 +12,4 @@ tests
 backups
 data
 *.md
+.cache/
