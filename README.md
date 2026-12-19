@@ -15,7 +15,7 @@ multi-arch images, Terraform, hardened cloud-init, Traefik with Let's Encrypt, C
 Trivy, gitleaks, Terraform plan, backup drill), SSH deploys with a readiness gate and automatic
 rollback, nightly off-site backups, and Prometheus/Grafana/Uptime Kuma.
 
-| | |
+| Layer | Stack |
 |---|---|
 | **App** | FastAPI · HTMX · SQLAlchemy/Alembic · Postgres 17 + pgvector (HNSW) · fastembed `bge-small-en-v1.5` (local, CPU) |
 | **LLM** | Provider-agnostic over plain HTTPS: **Gemini** (free tier, default) · Anthropic · OpenAI · mock (no key) |
@@ -28,31 +28,29 @@ rollback, nightly off-site backups, and Prometheus/Grafana/Uptime Kuma.
 ## Architecture
 
 ```mermaid
-flowchart LR
+flowchart TB
     user([Browser / API client]) -->|HTTPS 443| traefik
-    subgraph vm["OCI Always Free VM · A1.Flex ARM · 2 OCPU / 12 GB · Ubuntu 24.04"]
-        direction LR
-        traefik["Traefik v3<br/>Let's Encrypt · HTTP→HTTPS<br/>HSTS · rate limit · body limit"]
-        subgraph app["app container (non-root, read-only FS)"]
+    subgraph vm["OCI Always Free VM · A1.Flex ARM · 2 OCPU / 12 GB"]
+        traefik["Traefik v3 · Let's Encrypt<br/>HTTP→HTTPS · HSTS · rate + body limits"]
+        subgraph app["app container · non-root · read-only FS"]
             api["FastAPI + HTMX<br/>auth · rate limit · /metrics"]
-            emb["fastembed<br/>bge-small (ONNX, CPU)"]
+            emb["fastembed bge-small<br/>ONNX on CPU"]
         end
-        db[("Postgres 17<br/>+ pgvector HNSW")]
-        prom["Prometheus"] --> graf["Grafana"]
-        kuma["Uptime Kuma"]
-        timer["systemd timers<br/>backup · DuckDNS"]
+        db[("Postgres 17<br/>pgvector HNSW")]
+        subgraph mon["monitoring"]
+            prom["Prometheus"] --> graf["Grafana"]
+            kuma["Uptime Kuma"]
+        end
+        timer["systemd timers<br/>nightly backup · DuckDNS"]
         traefik --> api
         api --> emb
         api --> db
         prom -. scrape .-> api
-        prom -. scrape .-> traefik
-        traefik --> graf
-        traefik --> kuma
+        traefik --> graf & kuma
     end
-    api -->|"HTTPS · retry/backoff on 429"| llm["LLM API<br/>Gemini · Claude · OpenAI"]
-    timer -->|"pg_dump nightly<br/>instance principal"| os[("OCI Object Storage<br/>7-day retention")]
-    timer -->|update A record| duck["DuckDNS"]
-    kuma -. "HTTPS probe + backup heartbeat" .-> traefik
+    api -->|"HTTPS · retry on 429"| llm["LLM API<br/>Gemini · Claude · OpenAI"]
+    timer -->|"pg_dump · instance principal"| os[("OCI Object Storage<br/>7-day retention")]
+    timer -->|A record| duck["DuckDNS"]
 ```
 
 **Request path:** Traefik terminates TLS and routes everything except `/metrics` to the app.
