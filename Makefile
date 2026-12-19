@@ -45,6 +45,22 @@ ci: lint test scan ## Run the same gates as CI, locally
 	docker run --rm -v "$$PWD:/mnt" -w /mnt koalaman/shellcheck:stable scripts/*.sh
 	docker run --rm -v "$$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact --exit-code 1
 
+# ---------------------------------------------------------------- infrastructure
+tf-plan: ## Offline terraform plan for OCI + AWS (dummy values, no account needed)
+	scripts/tf-plan-offline.sh oci
+	scripts/tf-plan-offline.sh aws
+
+oci-plan: ## Real plan against your OCI tenancy (needs infra/oci/terraform.tfvars)
+	terraform -chdir=infra/oci init -input=false
+	terraform -chdir=infra/oci plan
+
+oci-apply: ## Create the OCI VM (retries "Out of host capacity")  [costs: $0 Always Free]
+	scripts/oci-apply-retry.sh
+
+destroy: ## Tear down ALL cloud resources (OCI VM, network, backup bucket)
+	@read -r -p "Destroy OCI infrastructure? Type 'destroy' to confirm: " ans && [ "$$ans" = destroy ]
+	terraform -chdir=infra/oci destroy
+
 lint: ## Lint + format check
 	uv run ruff check .
 	uv run ruff format --check .

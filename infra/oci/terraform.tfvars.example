@@ -1,0 +1,17 @@
+# Copy to terraform.tfvars (gitignored) and fill in. See docs/SETUP_STEPS.md.
+tenancy_ocid     = "ocid1.tenancy.oc1..aaaa"
+user_ocid        = "ocid1.user.oc1..aaaa"
+fingerprint      = "aa:bb:cc:dd:ee:ff:00:11:22:33:44:55:66:77:88:99"
+private_key_path = "~/.oci/oci_api_key.pem"
+region           = "eu-frankfurt-1"
+
+ssh_public_key        = "ssh-ed25519 AAAA... you@laptop"
+deploy_ssh_public_key = "ssh-ed25519 AAAA... github-actions-deploy"
+
+duckdns_subdomain = "docchat-yourname"
+duckdns_token     = "00000000-0000-0000-0000-000000000000"
+
+# Optional
+# availability_domain_number = 2      # try another AD on "Out of host capacity"
+# ocpus     = 2
+# memory_gb = 12

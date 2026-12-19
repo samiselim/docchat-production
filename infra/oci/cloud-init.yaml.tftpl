@@ -1,0 +1,175 @@
+#cloud-config
+# Rendered by Terraform (templatefile). Hardened single-node Docker host for docchat.
+# NOTE: shell variables below use $VAR (no braces) so Terraform doesn't interpolate them.
+
+package_update: true
+package_upgrade: true
+packages:
+  - ca-certificates
+  - curl
+  - gnupg
+  - jq
+  - fail2ban
+  - unattended-upgrades
+  - apt-listchanges
+  - iptables-persistent
+  - pipx
+
+users:
+  - default
+  - name: deploy
+    gecos: CI deploy user (docker group, no sudo)
+    shell: /bin/bash
+    lock_passwd: true
+    ssh_authorized_keys:
+      - ${deploy_ssh_key}
+      - ${admin_ssh_key}
+
+write_files:
+  # --- SSH: keys only, no root, no passwords
+  - path: /etc/ssh/sshd_config.d/10-hardening.conf
+    permissions: "0644"
+    content: |
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+      PermitRootLogin no
+      PubkeyAuthentication yes
+      MaxAuthTries 3
+      LoginGraceTime 20
+      X11Forwarding no
+      AllowUsers ubuntu deploy
+
+  # --- fail2ban: ban brute-forcers on sshd
+  - path: /etc/fail2ban/jail.d/sshd.local
+    permissions: "0644"
+    content: |
+      [sshd]
+      enabled  = true
+      backend  = systemd
+      maxretry = 5
+      findtime = 10m
+      bantime  = 1h
+
+  # --- unattended security upgrades, reboot in a quiet window if required
+  - path: /etc/apt/apt.conf.d/20auto-upgrades
+    permissions: "0644"
+    content: |
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Unattended-Upgrade "1";
+      APT::Periodic::AutocleanInterval "7";
+  - path: /etc/apt/apt.conf.d/52docchat-unattended
+    permissions: "0644"
+    content: |
+      Unattended-Upgrade::Automatic-Reboot "true";
+      Unattended-Upgrade::Automatic-Reboot-Time "04:30";
+      Unattended-Upgrade::Remove-Unused-Dependencies "true";
+
+  # --- Docker daemon: bounded logs, live-restore so dockerd upgrades don't kill containers
+  - path: /etc/docker/daemon.json
+    permissions: "0644"
+    content: |
+      {
+        "log-driver": "json-file",
+        "log-opts": { "max-size": "10m", "max-file": "5" },
+        "live-restore": true,
+        "no-new-privileges": true
+      }
+
+  # --- DuckDNS updater (token readable by root only)
+  - path: /etc/docchat/duckdns.env
+    permissions: "0600"
+    content: |
+      DUCKDNS_SUBDOMAIN=${duckdns_subdomain}
+      DUCKDNS_TOKEN=${duckdns_token}
+  - path: /usr/local/bin/duckdns-update
+    permissions: "0755"
+    content: |
+      #!/bin/sh
+      set -eu
+      . /etc/docchat/duckdns.env
+      result=$(curl -fsS --max-time 15 "https://www.duckdns.org/update?domains=$DUCKDNS_SUBDOMAIN&token=$DUCKDNS_TOKEN&ip=")
+      logger -t duckdns "update $DUCKDNS_SUBDOMAIN: $result"
+      [ "$result" = "OK" ]
+  - path: /etc/systemd/system/duckdns.service
+    content: |
+      [Unit]
+      Description=Update DuckDNS record
+      Wants=network-online.target
+      After=network-online.target
+      [Service]
+      Type=oneshot
+      ExecStart=/usr/local/bin/duckdns-update
+  - path: /etc/systemd/system/duckdns.timer
+    content: |
+      [Unit]
+      Description=Update DuckDNS every 5 minutes
+      [Timer]
+      OnBootSec=30s
+      OnUnitActiveSec=5min
+      [Install]
+      WantedBy=timers.target
+
+  # --- Nightly backups to OCI Object Storage (scripts arrive with the first deploy)
+  - path: /etc/docchat/backup.env
+    permissions: "0644"
+    content: |
+      OCI_NAMESPACE=${oci_namespace}
+      OCI_BUCKET=${oci_bucket}
+      OCI_REGION=${oci_region}
+      BACKUP_RETENTION_DAYS=${backup_retention_days}
+      OCI_CLI_AUTH=instance_principal
+  - path: /etc/systemd/system/docchat-backup.service
+    content: |
+      [Unit]
+      Description=docchat nightly pg_dump to OCI Object Storage
+      After=docker.service
+      Requires=docker.service
+      [Service]
+      Type=oneshot
+      User=deploy
+      EnvironmentFile=/etc/docchat/backup.env
+      Environment=PATH=/home/deploy/.local/bin:/usr/local/bin:/usr/bin:/bin
+      ExecStart=/opt/docchat/scripts/backup.sh
+  - path: /etc/systemd/system/docchat-backup.timer
+    content: |
+      [Unit]
+      Description=Run docchat backup nightly
+      [Timer]
+      OnCalendar=*-*-* 02:30:00 UTC
+      RandomizedDelaySec=10min
+      Persistent=true
+      [Install]
+      WantedBy=timers.target
+
+runcmd:
+  # Oracle's Ubuntu images ship iptables rules that REJECT everything except SSH.
+  # Open 80/443 on the host firewall too (the VCN security list is the outer layer).
+  - iptables -I INPUT 5 -p tcp -m state --state NEW --dport 80 -j ACCEPT
+  - iptables -I INPUT 5 -p tcp -m state --state NEW --dport 443 -j ACCEPT
+  - netfilter-persistent save
+
+  # Docker Engine from Docker's official apt repository (arm64)
+  - install -m 0755 -d /etc/apt/keyrings
+  - curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+  - chmod a+r /etc/apt/keyrings/docker.asc
+  - sh -c 'echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo $VERSION_CODENAME) stable" > /etc/apt/sources.list.d/docker.list'
+  - apt-get update
+  - apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+  - usermod -aG docker deploy
+  - systemctl enable --now docker
+
+  # OCI CLI for the deploy user (backups use instance-principal auth: no keys on disk)
+  - sudo -u deploy pipx install oci-cli
+
+  # App directory owned by the deploy user
+  - install -d -o deploy -g deploy -m 0750 /opt/docchat /opt/docchat/backups
+
+  - systemctl restart ssh
+  - systemctl enable --now fail2ban
+  - systemctl daemon-reload
+  - systemctl enable --now duckdns.timer
+  - systemctl start duckdns.service
+  - systemctl enable docchat-backup.timer
+  - systemctl start docchat-backup.timer
+
+final_message: "docchat host ready after $UPTIME seconds"
