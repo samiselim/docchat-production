@@ -247,7 +247,7 @@ Grafana picks up the dashboard change automatically (file provisioning).
 | 18 | Grafana | `https://grafana.$DOMAIN` → docchat dashboard | new **Guest usage** row with data after phase 2 |
 | 19 | Uptime Kuma | `https://status.$DOMAIN` | readiness monitor green (keyword `"status":"ok"` still matches) |
 | 20 | Backups | `sudo systemctl list-timers \| grep docchat-backup` (as `ubuntu`) | next run scheduled; next morning a new object in the bucket |
-| 21 | Forwarded-IP trust *(phase 2)* | `for i in 1 2 3 4; do curl -s -o /dev/null -w '%{http_code}\n' -X POST -H "X-Forwarded-For: 203.0.113.$i" https://$DOMAIN/guest/start; done` | with the default limit of 3, the 4th (or earlier) returns `429`, meaning a spoofed header did not create new identities. This uses your own IP's daily guest quota. |
+| 21 | Forwarded-IP trust *(phase 2)* | Workstation: `curl -s -o /dev/null -w '%{http_code}\n' -X POST -H "X-Forwarded-For: 203.0.113.7" https://$DOMAIN/guest/start`. [VM] (your public IP is the first field of `$SSH_CLIENT`): `$DC exec -T app python -c "from app.guest import hash_ip as h; print('real', h('$(echo $SSH_CLIENT \| cut -d' ' -f1)')); print('spoofed', h('203.0.113.7'))"`, then `dbq "SELECT scope, value FROM guest_quota_counters WHERE day = CURRENT_DATE AND counter = 'sessions'"` | `303`; the counter row is `ip:<real hash>`, and no row has the spoofed hash: the app keys guests by your real IP, not by a client-supplied header (nor by a Docker gateway address). Uses one of your IP's daily guest sessions. |
 | 22 | CSRF | `curl -s -o /dev/null -w '%{http_code}\n' -X POST -H "Origin: https://evil.example" https://$DOMAIN/guest/start` | `403` |
 
 ## H. Rollback runbook
