@@ -8,7 +8,14 @@ from sqlalchemy.orm import Session
 from app.access import Principal, owner_fields, readable, writable
 from app.config import get_settings
 from app.embeddings import get_embedder
-from app.ingest import InvalidDocument, chunk_pages, extract_pages, sha256
+from app.ingest import (
+    NO_TEXT_MESSAGE,
+    InvalidDocument,
+    NoTextFound,
+    chunk_pages,
+    read_pdf,
+    sha256,
+)
 from app.models import Chunk, Document
 from app.observability import CHUNKS_INGESTED, DOCS_INGESTED, INGEST_LATENCY
 
@@ -67,30 +74,42 @@ def _build_document(
 ) -> Document:
     settings = get_settings()
     max_pages = max_pages or settings.max_pages
-    pages = extract_pages(data)
-    if len(pages) > max_pages:
-        raise InvalidDocument(f"PDF has {len(pages)} pages; the limit is {max_pages}.")
-    text_chunks = chunk_pages(pages, settings.chunk_size, settings.chunk_overlap)
+    max_chunks = max_chunks or settings.max_chunks
+    pdf = read_pdf(data, max_pages=max_pages, time_budget_s=settings.pdf_extract_timeout_s)
+    text_chunks = chunk_pages(pdf.pages, settings.chunk_size, settings.chunk_overlap)
     if not text_chunks:
-        raise InvalidDocument("No extractable text found (scanned PDFs need OCR, not supported).")
+        if pdf.skipped_pages and len(pdf.skipped_pages) == len(pdf.pages):
+            raise NoTextFound(
+                "We couldn't read text from any page of this PDF (the pages are too complex to "
+                "extract text from, or it is scanned/image-only). Upload a PDF with selectable "
+                "text."
+            )
+        raise NoTextFound(NO_TEXT_MESSAGE)
     # Checked before embedding: embedding is the expensive step.
-    if max_chunks is not None and len(text_chunks) > max_chunks:
+    if len(text_chunks) > max_chunks:
         raise InvalidDocument(
-            f"This PDF has too much text ({len(text_chunks)} sections; the limit is {max_chunks})."
+            f"This PDF has too much text to index ({len(text_chunks)} text sections; the limit "
+            f"is {max_chunks}). Try a shorter document."
         )
 
     doc = Document(
         filename=filename[:255],
         sha256=digest,
         size_bytes=len(data),
-        num_pages=len(pages),
+        num_pages=len(pdf.pages),
     )
     vectors = get_embedder().embed_documents([c.content for c in text_chunks])
     doc.chunks = [
         Chunk(ordinal=c.ordinal, page=c.page, content=c.content, embedding=v)
         for c, v in zip(text_chunks, vectors, strict=True)
     ]
+    doc.skipped_pages = pdf.skipped_pages  # transient (not a column): reported to the uploader
     return doc
+
+
+def skipped_pages(doc: Document) -> list[int]:
+    """Pages skipped during *this* ingest (empty for duplicates and documents loaded from DB)."""
+    return list(getattr(doc, "skipped_pages", []) or [])
 
 
 def list_documents(session: Session, *, principal: Principal) -> list[Document]:

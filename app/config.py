@@ -42,6 +42,10 @@ class Settings(BaseSettings):
     # Uploads / ingestion
     max_upload_mb: int = 10
     max_pages: int = 300
+    # Text sections (chunks) per document: bounds embedding time and memory.
+    max_chunks: int = Field(default=3000, ge=1, le=100_000)
+    # Wall-clock budget for PDF text extraction, checked between pages.
+    pdf_extract_timeout_s: int = Field(default=90, ge=5, le=1800)
     chunk_size: int = 1000
     chunk_overlap: int = 150
 
@@ -78,6 +82,8 @@ class Settings(BaseSettings):
             raise ValueError("GUEST_MAX_UPLOAD_MB cannot exceed MAX_UPLOAD_MB")
         if self.guest_max_pages > self.max_pages:
             raise ValueError("GUEST_MAX_PAGES cannot exceed MAX_PAGES")
+        if self.guest_max_chunks > self.max_chunks:
+            raise ValueError("GUEST_MAX_CHUNKS cannot exceed MAX_CHUNKS")
         return self
 
     @model_validator(mode="after")

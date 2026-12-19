@@ -111,13 +111,14 @@ def check_new_session(db: Session, ip_hash: str) -> None:
     if counter_value(db, GLOBAL_SCOPE, "questions") >= s.guest_global_daily_questions:
         raise QuotaExceeded(
             "global_questions",
-            "Guest capacity for today has been reached. Please come back tomorrow.",
+            f"Guest capacity for today ({s.guest_global_daily_questions} questions across all "
+            "visitors) has been reached. Please come back tomorrow.",
         )
     if not bump_counter(db, f"ip:{ip_hash[:64]}", "sessions", s.guest_max_sessions_per_ip_per_day):
         raise QuotaExceeded(
             "ip_sessions",
-            "You have reached today's limit of guest sessions from your network. "
-            "Please try again tomorrow.",
+            f"You have reached today's limit of {s.guest_max_sessions_per_ip_per_day} guest "
+            "sessions from your network. Please try again tomorrow.",
         )
 
 
@@ -132,7 +133,8 @@ def reserve_question(db: Session, guest_id: str) -> None:
         _release_session(db, guest_id, "questions_used")
         raise QuotaExceeded(
             "global_questions",
-            "Guest capacity for today has been reached. Please come back tomorrow.",
+            f"Guest capacity for today ({s.guest_global_daily_questions} questions across all "
+            "visitors) has been reached. Please come back tomorrow.",
         )
 
 
@@ -171,7 +173,8 @@ def processing_slot() -> Iterator[None]:
         if not acquired:
             raise QuotaExceeded(
                 "processing",
-                "Guest document processing is busy right now. Please try again in a minute.",
+                f"Guest document processing is busy ({slots} documents are already being "
+                "processed). Please try again in a minute.",
             )
         yield
     finally:

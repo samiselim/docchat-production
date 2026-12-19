@@ -9,7 +9,7 @@ from starlette.concurrency import run_in_threadpool
 from app.access import ADMIN
 from app.config import get_settings
 from app.db import get_session
-from app.documents import delete_document, ingest_pdf, list_documents
+from app.documents import delete_document, ingest_pdf, list_documents, skipped_pages
 from app.ingest import InvalidDocument
 from app.llm import LLMError, LLMRateLimitError
 from app.models import Chunk
@@ -28,21 +28,25 @@ class DocumentOut(BaseModel):
     num_pages: int
     num_chunks: int
     size_bytes: int
+    skipped_pages: list[int] = []
 
 
 async def read_upload(file: UploadFile, max_mb: int | None = None) -> bytes:
     """Read an upload, enforcing type and size limits without buffering unbounded data."""
     max_mb = max_mb or get_settings().max_upload_mb
     max_bytes = max_mb * 1024 * 1024
-    if file.content_type not in ALLOWED_CONTENT_TYPES:
-        raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "Only PDF files are accepted.")
-    if not (file.filename or "").lower().endswith(".pdf"):
-        raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "Only .pdf files are accepted.")
+    if file.content_type not in ALLOWED_CONTENT_TYPES or not (
+        (file.filename or "").lower().endswith(".pdf")
+    ):
+        raise HTTPException(
+            status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "Only PDF files (.pdf) can be uploaded."
+        )
     data = await file.read(max_bytes + 1)
     if len(data) > max_bytes:
+        size = file.size if file.size is not None else len(data)
         raise HTTPException(
             status.HTTP_413_CONTENT_TOO_LARGE,
-            f"File exceeds the {max_mb} MB limit.",
+            f"This file is {size / 1024 / 1024:.1f} MB; the upload limit is {max_mb} MB.",
         )
     return data
 
@@ -73,6 +77,7 @@ async def upload_document(file: UploadFile, session: Session = Depends(get_sessi
         num_pages=doc.num_pages,
         num_chunks=len(doc.chunks),
         size_bytes=doc.size_bytes,
+        skipped_pages=skipped_pages(doc),
     )
 
 
