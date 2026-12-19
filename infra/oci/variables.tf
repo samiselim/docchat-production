@@ -53,29 +53,44 @@ variable "object_storage_namespace" {
 }
 
 variable "image_ocid" {
-  description = "Image OCID. Empty = latest Canonical Ubuntu 24.04 aarch64 image for the A1 shape."
+  description = "Image OCID override. Empty = latest Canonical Ubuntu 24.04 image compatible with instance_shape (aarch64 for A1, x86_64 for E5)."
   type        = string
   default     = ""
 }
 
-# ---------------------------------------------------------------- instance size (Always Free caps)
+# ---------------------------------------------------------------- instance shape & size
+variable "instance_shape" {
+  description = <<-EOT
+    Compute shape. VM.Standard.A1.Flex (ARM64, Always Free) is the default.
+    VM.Standard.E5.Flex (AMD64) is BILLABLE: it consumes trial credits / incurs charges and is only
+    a temporary fallback while A1 is out of host capacity. Changing shape on an existing VM means
+    replacing it (different CPU architecture) — see docs/SETUP_STEPS.md.
+  EOT
+  type        = string
+  default     = "VM.Standard.A1.Flex"
+  validation {
+    condition     = contains(["VM.Standard.A1.Flex", "VM.Standard.E5.Flex"], var.instance_shape)
+    error_message = "instance_shape must be VM.Standard.A1.Flex (ARM64, Always Free) or VM.Standard.E5.Flex (AMD64, billable)."
+  }
+}
+
 variable "ocpus" {
-  description = "A1.Flex OCPUs. Always Free covers 4 OCPU total; this project uses 2."
+  description = "Flex OCPUs. Project cap is 2 for every shape (on E5 every OCPU is billed)."
   type        = number
   default     = 2
   validation {
-    condition     = var.ocpus >= 1 && var.ocpus <= 4
-    error_message = "Always Free A1 allows at most 4 OCPUs in total."
+    condition     = var.ocpus >= 1 && var.ocpus <= 2
+    error_message = "ocpus must be between 1 and 2 (project cap, to prevent accidental oversizing)."
   }
 }
 
 variable "memory_gb" {
-  description = "A1.Flex memory. Always Free covers 24 GB total; this project uses 12."
+  description = "Flex memory in GB. Project cap is 12 GB for every shape (on E5 every GB is billed)."
   type        = number
   default     = 12
   validation {
-    condition     = var.memory_gb >= 1 && var.memory_gb <= 24
-    error_message = "Always Free A1 allows at most 24 GB in total."
+    condition     = var.memory_gb >= 1 && var.memory_gb <= 12
+    error_message = "memory_gb must be between 1 and 12 (project cap, to prevent accidental oversizing)."
   }
 }
 

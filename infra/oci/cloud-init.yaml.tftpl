@@ -148,7 +148,8 @@ runcmd:
   - iptables -I INPUT 5 -p tcp -m state --state NEW --dport 443 -j ACCEPT
   - netfilter-persistent save
 
-  # Docker Engine from Docker's official apt repository (arm64)
+  # Docker Engine from Docker's official apt repository; the repo arch is detected at runtime
+  # via dpkg --print-architecture (arm64 on A1, amd64 on E5)
   - install -m 0755 -d /etc/apt/keyrings
   - curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
   - chmod a+r /etc/apt/keyrings/docker.asc

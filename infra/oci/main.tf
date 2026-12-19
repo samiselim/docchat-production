@@ -1,6 +1,6 @@
 locals {
   compartment_id = var.compartment_ocid != "" ? var.compartment_ocid : var.tenancy_ocid
-  shape          = "VM.Standard.A1.Flex"
+  shape          = var.instance_shape
   tags           = { project = var.project_name, managed_by = "terraform" }
 
   availability_domain = (
@@ -23,6 +23,8 @@ data "oci_identity_availability_domains" "ads" {
   compartment_id = var.tenancy_ocid
 }
 
+# The `shape` filter returns only images compatible with that shape, so the CPU architecture
+# follows var.instance_shape automatically (A1 -> aarch64 build, E5 -> x86_64 build).
 data "oci_core_images" "ubuntu" {
   count                    = var.image_ocid == "" ? 1 : 0
   compartment_id           = local.compartment_id

@@ -133,7 +133,8 @@ accounts, is in **[docs/SETUP_STEPS.md](docs/SETUP_STEPS.md)**.
 2. **Infra:** fill `infra/oci/terraform.tfvars`, then `make oci-apply`. This creates the VCN,
    security list (22/80/443), the A1 VM (2 OCPU / 12 GB), the backup bucket with a 7-day
    lifecycle, and an instance-principal policy. It retries automatically on *"Out of host
-   capacity"*.
+   capacity"*. If A1 stays unavailable, `instance_shape = "VM.Standard.E5.Flex"` gives a
+   temporary, **billable** AMD64 fallback; see [SETUP_STEPS §4b](docs/SETUP_STEPS.md#4b-temporary-fallback-amd64-vmstandarde5flex-billable).
 3. **cloud-init** hardens the box on first boot: a `deploy` user (docker group, no sudo), SSH
    keys only (no root, no passwords), fail2ban, unattended security upgrades with a 04:30
    reboot window, Docker CE, host firewall rules for 80/443, a DuckDNS updater, and a nightly

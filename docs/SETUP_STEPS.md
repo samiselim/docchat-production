@@ -55,6 +55,38 @@ make oci-apply        # = scripts/oci-apply-retry.sh
   Check progress with `ssh ubuntu@<ip> cloud-init status --wait`.
 - Note the outputs: `terraform -chdir=infra/oci output`.
 
+### 4b. Temporary fallback: AMD64 `VM.Standard.E5.Flex` (billable)
+If A1 stays out of capacity in every AD, the same module can create an AMD64 E5 VM instead.
+The app images are multi-arch, the image lookup follows the shape, and cloud-init detects the
+architecture at runtime, so nothing else changes.
+
+```hcl
+# infra/oci/terraform.tfvars
+instance_shape = "VM.Standard.E5.Flex"   # default: "VM.Standard.A1.Flex"
+ocpus          = 2                        # project cap: 2 (any shape)
+memory_gb      = 12                       # project cap: 12 (any shape)
+```
+
+- **E5 is not Always Free.** It consumes Free Trial credits, roughly US$2/day for 2 OCPU / 12 GB
+  at list price; check the OCI cost estimator. The network, bucket, IAM and the 50 GB boot
+  volume are unchanged.
+- **E5 is temporary.** Before the trial credits expire (**2027-01-17**), migrate back to A1 or
+  decommission the VM. Non-Always-Free resources can be stopped or reclaimed when the trial ends.
+- **Switching shape on an existing VM means replacing it.** ARM64 and AMD64 need different boot
+  images and the image is in `ignore_changes`, so an in-place shape change will not work.
+  Migrate like this:
+  1. `ssh deploy@<ip> /opt/docchat/scripts/backup.sh` (off-site dump to Object Storage)
+  2. Set `instance_shape` back to `VM.Standard.A1.Flex` and run
+     `terraform -chdir=infra/oci apply -replace=oci_core_instance.app`. This is a new VM with a
+     new public IP; DuckDNS updates itself within 5 minutes.
+  3. Update the `DEPLOY_HOST` and `DEPLOY_KNOWN_HOSTS` secrets, copy `/opt/docchat/.env` across,
+     and run the CD workflow.
+  4. `ssh deploy@<new-ip> '/opt/docchat/scripts/restore.sh --from-oci latest --into-live --yes'`
+     (export the values from `/etc/docchat/backup.env` first).
+
+  The dynamic group (backup permissions) follows the new instance automatically, because its
+  matching rule references `oci_core_instance.app.id`.
+
 ## 5. GitHub secrets and variables (5 min)
 Repository → **Settings → Secrets and variables → Actions**:
 

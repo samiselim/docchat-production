@@ -13,5 +13,14 @@ duckdns_token     = "00000000-0000-0000-0000-000000000000"
 
 # Optional
 # availability_domain_number = 2      # try another AD on "Out of host capacity"
-# ocpus     = 2
-# memory_gb = 12
+
+# Shape: A1 (ARM64, Always Free) is the default. Project caps: ocpus <= 2, memory_gb <= 12.
+# instance_shape = "VM.Standard.A1.Flex"
+# ocpus          = 2
+# memory_gb      = 12
+
+# Temporary AMD64 fallback when A1 is out of host capacity. BILLABLE (consumes trial credits).
+# Migrate back to A1 or destroy before the credits run out. See docs/SETUP_STEPS.md.
+# instance_shape = "VM.Standard.E5.Flex"
+# ocpus          = 2
+# memory_gb      = 12
