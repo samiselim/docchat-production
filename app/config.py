@@ -2,6 +2,7 @@
 
 from functools import lru_cache
 
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -28,6 +29,16 @@ class Settings(BaseSettings):
     # Retrieval
     top_k: int = 5
     min_score: float = 0.2
+
+    # LLM (provider-agnostic). No key for the chosen provider => mock mode.
+    llm_provider: str = "gemini"  # gemini | anthropic | openai | mock
+    llm_model: str = ""  # empty => provider default (see app.llm.DEFAULT_MODELS)
+    llm_timeout_s: float = 60.0
+    llm_max_retries: int = 3
+    llm_max_output_tokens: int = 1024
+    gemini_api_key: SecretStr = SecretStr("")
+    anthropic_api_key: SecretStr = SecretStr("")
+    openai_api_key: SecretStr = SecretStr("")
 
 
 @lru_cache
