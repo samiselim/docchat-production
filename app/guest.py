@@ -24,6 +24,13 @@ from app.cleanup import cleanup_expired
 from app.config import get_settings
 from app.db import get_session
 from app.models import GuestSession
+from app.observability import (
+    GUEST_DEMO_ACTIVATIONS,
+    GUEST_QUOTA_REJECTIONS,
+    GUEST_SESSIONS_ACTIVE,
+    GUEST_SESSIONS_CREATED,
+    GUEST_SESSIONS_ENDED,
+)
 from app.quota import QuotaExceeded, check_new_session
 from app.ratelimit import rate_limit
 
@@ -86,7 +93,21 @@ def end_session(db: Session, token: str | None) -> bool:
         .values(ended_at=func.now())
     )
     db.commit()
-    return result.rowcount > 0
+    if result.rowcount > 0:
+        GUEST_SESSIONS_ENDED.labels("logout").inc()
+        _refresh_active(db)
+        return True
+    return False
+
+
+def _refresh_active(db: Session) -> None:
+    GUEST_SESSIONS_ACTIVE.set(
+        db.scalar(
+            select(func.count())
+            .select_from(GuestSession)
+            .where(GuestSession.ended_at.is_(None), GuestSession.expires_at > func.now())
+        )
+    )
 
 
 def lock_active(db: Session, guest_id: str) -> bool:
@@ -133,12 +154,15 @@ def start(request: Request, db: Session = Depends(get_session)):
     try:
         check_new_session(db, hash_ip(ip))
     except QuotaExceeded as exc:
+        GUEST_QUOTA_REJECTIONS.labels(exc.limit).inc()
         from app.security import _login_ctx  # local import: security imports this module
 
         ctx = _login_ctx(request, guest_error=exc.message)
         return templates.TemplateResponse(request, "login.html", ctx, status_code=429)
     token, _ = create_session(db, ip)
     request.session[SESSION_KEY] = token
+    GUEST_SESSIONS_CREATED.inc()
+    _refresh_active(db)
     log.info("guest session started")
     return RedirectResponse("/", status_code=status.HTTP_303_SEE_OTHER)
 
@@ -150,7 +174,10 @@ async def end(request: Request, db: Session = Depends(get_session)):
     if token:
         await run_in_threadpool(end_session, db, token)
         # Purge right away (best effort); the periodic job retries anything still in use.
-        await run_in_threadpool(cleanup_expired, hash_token(token))
+        try:
+            await run_in_threadpool(cleanup_expired, hash_token(token))
+        except Exception:
+            log.exception("immediate guest cleanup failed; periodic job will retry")
     return RedirectResponse("/login?ended=1", status_code=status.HTTP_303_SEE_OTHER)
 
 
@@ -173,8 +200,14 @@ async def try_demo(request: Request, db: Session = Depends(get_session)):
                 status.HTTP_503_SERVICE_UNAVAILABLE,
                 "The sample document is temporarily unavailable. Please upload a PDF instead.",
             ) from exc
-    db.execute(update(GuestSession).where(GuestSession.id == guest.id).values(demo_enabled=True))
+    result = db.execute(
+        update(GuestSession)
+        .where(GuestSession.id == guest.id, GuestSession.demo_enabled.is_(False))
+        .values(demo_enabled=True)
+    )
     db.commit()
+    if result.rowcount:
+        GUEST_DEMO_ACTIVATIONS.inc()
     if request.headers.get("hx-request"):
         return Response(status_code=204, headers={"HX-Refresh": "true"})
     return RedirectResponse("/", status_code=status.HTTP_303_SEE_OTHER)

@@ -24,6 +24,12 @@ from sqlalchemy import text
 from starlette.concurrency import run_in_threadpool
 
 from app.db import get_engine
+from app.observability import (
+    GUEST_CLEANUP_DELETED,
+    GUEST_CLEANUP_RUNS,
+    GUEST_SESSIONS_ACTIVE,
+    GUEST_SESSIONS_ENDED,
+)
 
 log = logging.getLogger(__name__)
 
@@ -35,6 +41,7 @@ INITIAL_DELAY_S = 60
 @dataclass(frozen=True)
 class CleanupResult:
     sessions: int = 0
+    expired: int = 0  # subset of `sessions` that timed out (vs. ended by the visitor)
     documents: int = 0
     counters: int = 0
     skipped: bool = False
@@ -47,20 +54,19 @@ def cleanup_expired(session_id: str | None = None) -> CleanupResult:
             text("SELECT pg_try_advisory_xact_lock(:ns, :k)"), {"ns": _LOCK_NS, "k": _LOCK_KEY}
         ).scalar()
         if not got:
+            GUEST_CLEANUP_RUNS.labels("skipped").inc()
             return CleanupResult(skipped=True)
-        ids = (
-            conn.execute(
-                text(
-                    "SELECT id FROM guest_sessions "
-                    "WHERE (ended_at IS NOT NULL OR expires_at <= now()) "
-                    "AND (CAST(:sid AS text) IS NULL OR id = CAST(:sid AS text)) "
-                    "ORDER BY expires_at LIMIT :batch FOR UPDATE SKIP LOCKED"
-                ),
-                {"sid": session_id, "batch": BATCH},
-            )
-            .scalars()
-            .all()
-        )
+        rows = conn.execute(
+            text(
+                "SELECT id, ended_at IS NULL AS timed_out FROM guest_sessions "
+                "WHERE (ended_at IS NOT NULL OR expires_at <= now()) "
+                "AND (CAST(:sid AS text) IS NULL OR id = CAST(:sid AS text)) "
+                "ORDER BY expires_at LIMIT :batch FOR UPDATE SKIP LOCKED"
+            ),
+            {"sid": session_id, "batch": BATCH},
+        ).all()
+        ids = [r[0] for r in rows]
+        expired = sum(1 for r in rows if r[1])
         documents = 0
         if ids:
             documents = conn.execute(
@@ -76,7 +82,21 @@ def cleanup_expired(session_id: str | None = None) -> CleanupResult:
         counters = conn.execute(
             text("DELETE FROM guest_quota_counters WHERE day < CURRENT_DATE - 1")
         ).rowcount
-    result = CleanupResult(sessions=len(ids), documents=documents, counters=counters)
+        GUEST_SESSIONS_ACTIVE.set(
+            conn.execute(
+                text(
+                    "SELECT count(*) FROM guest_sessions "
+                    "WHERE ended_at IS NULL AND expires_at > now()"
+                )
+            ).scalar_one()
+        )
+    result = CleanupResult(
+        sessions=len(ids), expired=expired, documents=documents, counters=counters
+    )
+    GUEST_CLEANUP_RUNS.labels("success").inc()
+    GUEST_CLEANUP_DELETED.labels("sessions").inc(result.sessions)
+    GUEST_CLEANUP_DELETED.labels("documents").inc(result.documents)
+    GUEST_SESSIONS_ENDED.labels("expired").inc(result.expired)
     if result.sessions or result.counters:
         log.info(
             "guest cleanup",
@@ -96,5 +116,6 @@ async def cleanup_loop(interval_s: int) -> None:
         try:
             await run_in_threadpool(cleanup_expired)
         except Exception:
+            GUEST_CLEANUP_RUNS.labels("failure").inc()
             log.exception("guest cleanup failed; will retry next interval")
         await asyncio.sleep(interval_s)

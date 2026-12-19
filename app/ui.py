@@ -22,8 +22,9 @@ from app.db import get_session
 from app.demo import SUGGESTED_QUESTIONS
 from app.documents import delete_document, ingest_pdf, list_documents
 from app.ingest import InvalidDocument
-from app.llm import LLMError, get_llm
+from app.llm import LLMError, LLMRateLimitError, get_llm
 from app.models import GuestSession
+from app.observability import GUEST_LLM_ERRORS, GUEST_LLM_TOKENS, GUEST_QUESTIONS, GUEST_UPLOADS
 from app.rag import answer_question
 from app.ratelimit import rate_limit
 from app.security import auth_enabled
@@ -152,6 +153,9 @@ async def _guest_upload(request, file, session, principal):
     except InvalidDocument as exc:
         error = str(exc)
     finally:
+        GUEST_UPLOADS.labels(
+            "indexed" if created else ("duplicate" if message and not error else "rejected")
+        ).inc()
         if not created:
             session.rollback()
             quota.release_upload(session, principal.guest_id)
@@ -190,13 +194,20 @@ def chat(
     if principal.is_guest:
         quota.reserve_question(session, principal.guest_id)  # raises QuotaExceeded -> 429
         max_tokens = get_settings().guest_max_output_tokens
+        GUEST_QUESTIONS.labels("yes" if principal.demo_enabled else "no").inc()
     try:
         result = answer_question(
             session, question, principal=principal, max_output_tokens=max_tokens
         )
         ctx = {"question": question, "result": result, "error": None}
+        if principal.is_guest:
+            GUEST_LLM_TOKENS.labels("input").inc(result.input_tokens)
+            GUEST_LLM_TOKENS.labels("output").inc(result.output_tokens)
     except LLMError as exc:
         if principal.is_guest:  # provider failure is not the visitor's consumption
+            GUEST_LLM_ERRORS.labels(
+                "rate_limited" if isinstance(exc, LLMRateLimitError) else "error"
+            ).inc()
             session.rollback()
             quota.release_question(session, principal.guest_id)
         ctx = {"question": question, "result": None, "error": exc.user_message}

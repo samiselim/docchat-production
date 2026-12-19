@@ -22,7 +22,11 @@ from app.demo import ensure_demo_document
 from app.embeddings import get_embedder
 from app.guest import router as guest_router
 from app.llm import get_llm
-from app.observability import RequestContextMiddleware, configure_logging
+from app.observability import (
+    GUEST_QUOTA_REJECTIONS,
+    RequestContextMiddleware,
+    configure_logging,
+)
 from app.quota import QuotaExceeded
 from app.security import (
     NotAuthenticated,
@@ -131,6 +135,8 @@ def create_app() -> FastAPI:
 
 
 def quota_exceeded_handler(request, exc: QuotaExceeded) -> JSONResponse:
+    GUEST_QUOTA_REJECTIONS.labels(exc.limit).inc()
+    log.info("guest quota rejection", extra={"limit": exc.limit})
     # HTMX surfaces `detail` as a toast (static/app.js); API-style clients get the same JSON.
     return JSONResponse({"detail": exc.message, "limit": exc.limit}, status_code=429)
 

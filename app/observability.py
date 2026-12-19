@@ -46,6 +46,45 @@ RETRIEVAL_LATENCY = Histogram(
 )
 RATE_LIMITED = Counter("rate_limited_total", "Requests rejected by the rate limiter", ["bucket"])
 
+# Guest mode. Labels are fixed enums only: never session IDs, IPs, filenames or prompts.
+GUEST_SESSIONS_CREATED = Counter("guest_sessions_created_total", "Guest sessions started")
+GUEST_SESSIONS_ACTIVE = Gauge(
+    "guest_sessions_active", "Live guest sessions (refreshed on start/end and every cleanup run)"
+)
+GUEST_SESSIONS_ENDED = Counter(
+    "guest_sessions_ended_total",
+    "Guest sessions ended",
+    ["reason"],  # logout | expired
+)
+GUEST_UPLOADS = Counter(
+    "guest_uploads_total",
+    "Guest PDF uploads",
+    ["result"],  # indexed | duplicate | rejected
+)
+GUEST_QUESTIONS = Counter(
+    "guest_questions_total",
+    "Guest questions answered or attempted",
+    ["demo"],  # yes | no
+)
+GUEST_DEMO_ACTIVATIONS = Counter(
+    "guest_demo_activations_total", "Guest sessions that opened the sample document"
+)
+GUEST_QUOTA_REJECTIONS = Counter(
+    "guest_quota_rejections_total", "Guest requests refused by a quota", ["limit"]
+)
+GUEST_LLM_TOKENS = Counter("guest_llm_tokens_total", "LLM tokens used by guests", ["direction"])
+GUEST_LLM_ERRORS = Counter("guest_llm_errors_total", "LLM failures on guest questions", ["kind"])
+GUEST_CLEANUP_RUNS = Counter(
+    "guest_cleanup_runs_total",
+    "Guest cleanup runs",
+    ["result"],  # success | skipped | failure
+)
+GUEST_CLEANUP_DELETED = Counter(
+    "guest_cleanup_deleted_total",
+    "Rows removed by guest cleanup",
+    ["kind"],  # sessions | documents
+)
+
 
 # ---------------------------------------------------------------- logging
 _STD_ATTRS = set(logging.makeLogRecord({}).__dict__) | {"message", "asctime"}
