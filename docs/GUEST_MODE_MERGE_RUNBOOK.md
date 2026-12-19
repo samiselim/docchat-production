@@ -9,10 +9,10 @@ Deployment steps after the merge: [GUEST_MODE_DEPLOYMENT_RUNBOOK.md](GUEST_MODE_
 
 | Item | Value |
 |---|---|
-| Baseline | `main` = `origin/main` (last fetched) = `cbb71d0` *Update README and setup documentation for AMD64 fallback…* |
-| Remote sync | **Not performed**: no `git fetch`/`pull` was run. You must check whether `origin/main` moved (step 1). |
+| Baseline | `main` = `origin/main` = `4afaab5` *docs: add OCI production deployment record and cross-references* |
+| Remote sync | `origin/main` fetched; the stack was rebased onto `4afaab5`. Still check whether `origin/main` moved (step 1). |
 | Development worktree | `../docchat-production-guest` (sibling of this repo). It has `docs/guest-release-runbook` checked out. |
-| Your uncommitted work on `main` | `README.md`, `docs/RUNBOOK.md`, `docs/SETUP_STEPS.md` (modified) and `docs/OCI_PRODUCTION_DEPLOYMENT.md` (new): the OCI deployment record. **Untouched** and not part of any Guest Mode commit. The Guest Mode docs also edit those three files, so expect small textual conflicts there (cross-reference lines only). |
+| OCI deployment record | Committed to `main` as `4afaab5` before the rebase. The one conflict (`docs/RUNBOOK.md` triage table) was resolved by keeping both sides' rows. |
 
 ## Branch stack
 
@@ -20,15 +20,15 @@ Each branch starts at the tip of the previous one, so the history is strictly li
 
 ```mermaid
 flowchart LR
-    base["main / integration/guest-mode<br/>cbb71d0"] --> b1["feat/guest-database<br/>afabec4"]
-    b1 --> b2["feat/guest-authentication<br/>4edabe3"]
-    b2 --> b3["feat/guest-data-isolation<br/>5457951"]
-    b3 --> b4["feat/guest-quotas<br/>f76bd5f"]
-    b4 --> b5["feat/guest-cleanup<br/>8f0fb42"]
-    b5 --> b6["feat/demo-document<br/>6205d57"]
-    b6 --> b7["feat/guest-ui<br/>1b0ff1a"]
-    b7 --> b8["feat/guest-observability<br/>fb3dcac"]
-    b8 --> b9["test/guest-integration<br/>40d2b7e, 536e271"]
+    base["main / integration/guest-mode<br/>4afaab5"] --> b1["feat/guest-database<br/>0f23ef4"]
+    b1 --> b2["feat/guest-authentication<br/>a1dd533"]
+    b2 --> b3["feat/guest-data-isolation<br/>30fa394"]
+    b3 --> b4["feat/guest-quotas<br/>6a151dd"]
+    b4 --> b5["feat/guest-cleanup<br/>2842d66"]
+    b5 --> b6["feat/demo-document<br/>a689313"]
+    b6 --> b7["feat/guest-ui<br/>cca3928"]
+    b7 --> b8["feat/guest-observability<br/>d76fe64"]
+    b8 --> b9["test/guest-integration<br/>f032878, b2239d3"]
     b9 --> b10["docs/guest-release-runbook<br/>(complete release)"]
     b10 -. "fast-forward" .-> int["integration/guest-mode"]
     int == "single PR, merge commit" ==> main(["main → CD deploy"])
@@ -39,15 +39,15 @@ Recommended integration: **one fast-forward** of `integration/guest-mode` to the
 
 | Order | Source branch | Target | Parent | Commits | Depends on | Summary | Validation | Deployable alone? |
 |---|---|---|---|---|---|---|---|---|
-| 1 | `feat/guest-database` | (review only) | `integration/guest-mode` (`cbb71d0`) | `afabec4` | — | Migration `0003`, ownership columns, guest tables | migration tests | Yes (schema only; app unchanged in behavior) |
-| 2 | `feat/guest-authentication` | (review only) | `feat/guest-database` | `4edabe3` | 1 | Guest sessions, flag, CSRF origin check | auth tests | Yes with flag **off**; flag on is incomplete (no guest workspace yet) |
-| 3 | `feat/guest-data-isolation` | (review only) | `feat/guest-authentication` | `5457951` | 2 | Principal + SQL ownership filters everywhere | isolation tests | Flag off only |
-| 4 | `feat/guest-quotas` | (review only) | `feat/guest-data-isolation` | `f76bd5f` | 3 | Atomic quotas, processing slots, guest caps | quota + concurrency tests | Flag off only |
-| 5 | `feat/guest-cleanup` | (review only) | `feat/guest-quotas` | `8f0fb42` | 4 | Expiry cleanup job, end-session purge | cleanup tests | Flag off only |
-| 6 | `feat/demo-document` | (review only) | `feat/guest-cleanup` | `6205d57` | 5 | Sample PDF + idempotent init | demo tests | Flag off only |
-| 7 | `feat/guest-ui` | (review only) | `feat/demo-document` | `1b0ff1a` | 6 | Login choice, guest bar, countdown, chips | UI tests + manual browser check | Flag off only |
-| 8 | `feat/guest-observability` | (review only) | `feat/guest-ui` | `fb3dcac` | 7 | Metrics, Grafana row, alerts | metrics tests, promtool | Flag off only |
-| 9 | `test/guest-integration` | (review only) | `feat/guest-observability` | `40d2b7e`, `536e271` | 8 | Flag-agnostic suite, E2E/security tests, upgrade drill | full suite on/off; drill | Flag off only |
+| 1 | `feat/guest-database` | (review only) | `integration/guest-mode` (`4afaab5`) | `0f23ef4` | — | Migration `0003`, ownership columns, guest tables | migration tests | Yes (schema only; app unchanged in behavior) |
+| 2 | `feat/guest-authentication` | (review only) | `feat/guest-database` | `a1dd533` | 1 | Guest sessions, flag, CSRF origin check | auth tests | Yes with flag **off**; flag on is incomplete (no guest workspace yet) |
+| 3 | `feat/guest-data-isolation` | (review only) | `feat/guest-authentication` | `30fa394` | 2 | Principal + SQL ownership filters everywhere | isolation tests | Flag off only |
+| 4 | `feat/guest-quotas` | (review only) | `feat/guest-data-isolation` | `6a151dd` | 3 | Atomic quotas, processing slots, guest caps | quota + concurrency tests | Flag off only |
+| 5 | `feat/guest-cleanup` | (review only) | `feat/guest-quotas` | `2842d66` | 4 | Expiry cleanup job, end-session purge | cleanup tests | Flag off only |
+| 6 | `feat/demo-document` | (review only) | `feat/guest-cleanup` | `a689313` | 5 | Sample PDF + idempotent init | demo tests | Flag off only |
+| 7 | `feat/guest-ui` | (review only) | `feat/demo-document` | `cca3928` | 6 | Login choice, guest bar, countdown, chips | UI tests + manual browser check | Flag off only |
+| 8 | `feat/guest-observability` | (review only) | `feat/guest-ui` | `d76fe64` | 7 | Metrics, Grafana row, alerts | metrics tests, promtool | Flag off only |
+| 9 | `test/guest-integration` | (review only) | `feat/guest-observability` | `f032878`, `b2239d3` | 8 | Flag-agnostic suite, E2E/security tests, upgrade drill | full suite on/off; drill | Flag off only |
 | 10 | `docs/guest-release-runbook` | `integration/guest-mode` (fast-forward) | `test/guest-integration` | its own docs commits (`git log test/guest-integration..docs/guest-release-runbook`) | 9 | Guest docs, env examples, runbooks | doc review | **Complete release**: flag off or on |
 | — | `integration/guest-mode` | `main` (PR) | — | all of the above | 10 | The release | CI on the PR + section J of the deployment runbook | Yes |
 
@@ -65,7 +65,7 @@ Recommended integration: **one fast-forward** of `integration/guest-mode` to the
 ```bash
 cd ~/docchat-production
 git fetch origin
-git rev-parse --short origin/main                # cbb71d0 => remote has not moved
+git rev-parse --short origin/main                # 4afaab5 => remote has not moved
 git status --short                               # your OCI docs changes (expected)
 git log --oneline --graph integration/guest-mode..docs/guest-release-runbook | cat
 ```
@@ -125,7 +125,7 @@ If you'd rather ship Guest Mode first, do step 4 now and rebase this docs branch
 
 ## Step 4: bring the stack up to date with `main` (only if `main` moved)
 
-If `origin/main` is still `cbb71d0`, skip to step 5.
+If `origin/main` is still `4afaab5`, skip to step 5.
 
 Otherwise, rebase the whole stack onto the new `main` in one go. It's linear, so rebasing the
 last branch carries every commit:
