@@ -85,15 +85,16 @@ def create_app() -> FastAPI:
 
     @app.get("/readyz", tags=["ops"])
     def readyz() -> JSONResponse:
-        """Readiness: DB reachable and schema migrated to the version this build expects."""
+        """Readiness: DB reachable and schema not behind this build (pending migrations = 503)."""
         db_ok = db.ping()
         current, head = db.migration_current(), db.migration_head()
-        ok = db_ok and current == head
+        state = db.schema_state(current) if db_ok else "unknown"
+        ok = db_ok and state in {"current", "ahead"}
         return JSONResponse(
             {
                 "status": "ok" if ok else "unavailable",
                 "database": db_ok,
-                "migration": {"current": current, "expected": head},
+                "migration": {"current": current, "expected": head, "state": state},
                 "version": _version(),
             },
             status_code=200 if ok else 503,

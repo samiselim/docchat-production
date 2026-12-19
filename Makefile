@@ -40,6 +40,11 @@ image-multiarch: ## Build amd64+arm64 with buildx and push to GHCR (needs `docke
 scan: image ## Trivy scan (fails on fixable HIGH/CRITICAL)
 	trivy image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 $(IMAGE_REPO):$(GIT_SHA)
 
+ci: lint test scan ## Run the same gates as CI, locally
+	docker run --rm -v "$$PWD:/repo" -w /repo rhysd/actionlint:latest
+	docker run --rm -v "$$PWD:/mnt" -w /mnt koalaman/shellcheck:stable scripts/*.sh
+	docker run --rm -v "$$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact --exit-code 1
+
 lint: ## Lint + format check
 	uv run ruff check .
 	uv run ruff format --check .

@@ -114,7 +114,18 @@ def test_readyz_reports_migration_state(client):
 def test_readyz_fails_when_schema_behind(client, monkeypatch):
     monkeypatch.setattr("app.db.migration_current", lambda: "0001")
     r = client.get("/readyz")
-    assert r.status_code == 503 and r.json()["status"] == "unavailable"
+    assert r.status_code == 503 and r.json()["migration"]["state"] == "behind"
+
+
+def test_readyz_fails_when_never_migrated(client, monkeypatch):
+    monkeypatch.setattr("app.db.migration_current", lambda: None)
+    assert client.get("/readyz").status_code == 503
+
+
+def test_readyz_ok_when_schema_ahead_after_rollback(client, monkeypatch):
+    monkeypatch.setattr("app.db.migration_current", lambda: "9999_from_newer_release")
+    r = client.get("/readyz")
+    assert r.status_code == 200 and r.json()["migration"]["state"] == "ahead"
 
 
 def test_metrics_exposed(client, pdf_factory):

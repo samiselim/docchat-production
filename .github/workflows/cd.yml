@@ -1,0 +1,158 @@
+# main -> CI gates -> multi-arch image to GHCR (tag = git SHA) -> SSH deploy -> health check
+# -> automatic rollback on failure.
+#
+# The deploy job is SKIPPED (not failed) until the deploy secrets exist, so main stays green
+# before the cloud VM is provisioned. See docs/SETUP_STEPS.md.
+name: CD
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cd-main
+  cancel-in-progress: false # never interrupt a deploy midway
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}
+
+jobs:
+  ci:
+    name: CI gates
+    uses: ./.github/workflows/ci.yml
+
+  build-push:
+    name: Build & push (amd64 + arm64)
+    needs: ci
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      tag: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          build-args: GIT_SHA=${{ github.sha }}
+          tags: |
+            ${{ env.IMAGE }}:${{ github.sha }}
+            ${{ env.IMAGE }}:main
+          provenance: true
+          sbom: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy-gate:
+    name: Deploy configured?
+    runs-on: ubuntu-latest
+    outputs:
+      enabled: ${{ steps.check.outputs.enabled }}
+    steps:
+      - id: check
+        env:
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DOMAIN: ${{ vars.DEPLOY_DOMAIN }}
+        run: |
+          if [ -n "$HOST" ] && [ -n "$KEY" ] && [ -n "$DOMAIN" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Deploy skipped::DEPLOY_HOST / DEPLOY_SSH_KEY secrets or DEPLOY_DOMAIN variable not set. See docs/SETUP_STEPS.md."
+          fi
+
+  deploy:
+    name: Deploy to OCI VM
+    needs: [build-push, deploy-gate]
+    if: needs.deploy-gate.outputs.enabled == 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: https://${{ vars.DEPLOY_DOMAIN }}
+    env:
+      TAG: ${{ needs.build-push.outputs.tag }}
+      DOMAIN: ${{ vars.DEPLOY_DOMAIN }}
+      SSH_TARGET: ${{ secrets.DEPLOY_USER || 'deploy' }}@${{ secrets.DEPLOY_HOST }}
+      APP_DIR: /opt/docchat
+      GHCR_PULL_TOKEN: ${{ secrets.GHCR_PULL_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Configure SSH
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          HOST: ${{ secrets.DEPLOY_HOST }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy && chmod 600 ~/.ssh/id_deploy
+          if [ -n "$KNOWN_HOSTS" ]; then
+            printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          else
+            echo "::warning::DEPLOY_KNOWN_HOSTS not set; trusting host key on first use (TOFU)."
+            ssh-keyscan -T 10 "$HOST" > ~/.ssh/known_hosts
+          fi
+          printf 'Host *\n  IdentityFile ~/.ssh/id_deploy\n  IdentitiesOnly yes\n  ServerAliveInterval 15\n' > ~/.ssh/config
+
+      - name: Registry login on server (only if GHCR package is private)
+        if: env.GHCR_PULL_TOKEN != ''
+        run: |
+          printf '%s' "$GHCR_PULL_TOKEN" | ssh "$SSH_TARGET" \
+            "docker login ghcr.io -u ${{ github.repository_owner }} --password-stdin"
+
+      - name: Sync deploy bundle (compose + scripts + monitoring config)
+        run: |
+          paths=()
+          for p in docker-compose.prod.yml docker-compose.monitoring.yml scripts monitoring; do
+            [ -e "$p" ] && paths+=("$p")
+          done
+          # shellcheck disable=SC2029
+          tar czf - "${paths[@]}" | ssh "$SSH_TARGET" "mkdir -p $APP_DIR && tar xzf - -C $APP_DIR"
+
+      - name: Deploy (migrations + readiness gate + auto-rollback on server)
+        id: deploy
+        run: |
+          # shellcheck disable=SC2029  # TAG/APP_DIR are intentionally expanded client-side
+          ssh "$SSH_TARGET" "$APP_DIR/scripts/deploy.sh $TAG"
+
+      - name: External health check (through Traefik + TLS)
+        id: external
+        run: |
+          for i in $(seq 1 20); do
+            body=$(curl -fsS --max-time 5 "https://$DOMAIN/readyz" || true)
+            if echo "$body" | grep -q "\"version\":\"$TAG\""; then
+              echo "healthy: $body"; exit 0
+            fi
+            echo "attempt $i: ${body:-no response}"; sleep 5
+          done
+          exit 1
+
+      - name: Roll back (external check failed after a successful server-side deploy)
+        if: failure() && steps.deploy.outcome == 'success'
+        run: |
+          # shellcheck disable=SC2029
+          ssh "$SSH_TARGET" "$APP_DIR/scripts/deploy.sh --rollback"
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### Deploy ${{ job.status }}"
+            echo "- image: \`${{ env.IMAGE }}:$TAG\`"
+            echo "- url: https://$DOMAIN"
+          } >> "$GITHUB_STEP_SUMMARY"

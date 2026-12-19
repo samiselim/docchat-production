@@ -42,11 +42,28 @@ ALEMBIC_INI = Path(__file__).resolve().parent.parent / "alembic.ini"
 
 
 @lru_cache
-def migration_head() -> str | None:
+def _script_directory():
     from alembic.config import Config
     from alembic.script import ScriptDirectory
 
-    return ScriptDirectory.from_config(Config(str(ALEMBIC_INI))).get_current_head()
+    return ScriptDirectory.from_config(Config(str(ALEMBIC_INI)))
+
+
+def migration_head() -> str | None:
+    return _script_directory().get_current_head()
+
+
+def schema_state(current: str | None) -> str:
+    """'current' | 'behind' (pending migrations) | 'ahead' (newer release migrated; rollback)."""
+    head = migration_head()
+    if current == head:
+        return "current"
+    known = {rev.revision for rev in _script_directory().walk_revisions()}
+    if current is None or current in known:
+        return "behind"
+    # Unknown revision => written by a newer release. Migrations are expand/contract, so an older
+    # build keeps working; this is exactly the state right after an automatic rollback.
+    return "ahead"
 
 
 def migration_current() -> str | None:
