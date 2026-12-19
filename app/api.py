@@ -30,9 +30,10 @@ class DocumentOut(BaseModel):
     size_bytes: int
 
 
-async def read_upload(file: UploadFile) -> bytes:
+async def read_upload(file: UploadFile, max_mb: int | None = None) -> bytes:
     """Read an upload, enforcing type and size limits without buffering unbounded data."""
-    max_bytes = get_settings().max_upload_mb * 1024 * 1024
+    max_mb = max_mb or get_settings().max_upload_mb
+    max_bytes = max_mb * 1024 * 1024
     if file.content_type not in ALLOWED_CONTENT_TYPES:
         raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "Only PDF files are accepted.")
     if not (file.filename or "").lower().endswith(".pdf"):
@@ -41,7 +42,7 @@ async def read_upload(file: UploadFile) -> bytes:
     if len(data) > max_bytes:
         raise HTTPException(
             status.HTTP_413_CONTENT_TOO_LARGE,
-            f"File exceeds the {get_settings().max_upload_mb} MB limit.",
+            f"File exceeds the {max_mb} MB limit.",
         )
     return data
 

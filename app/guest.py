@@ -11,21 +11,25 @@ import hmac
 import logging
 import secrets
 from datetime import timedelta
+from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.templating import Jinja2Templates
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.db import get_session
 from app.models import GuestSession
+from app.quota import QuotaExceeded, check_new_session
 from app.ratelimit import rate_limit
 
 log = logging.getLogger(__name__)
 
 SESSION_KEY = "guest"  # key in the signed session cookie holding the raw token
 router = APIRouter(prefix="/guest", include_in_schema=False)
+templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
 
 
 def guest_enabled() -> bool:
@@ -105,7 +109,17 @@ def start(request: Request, db: Session = Depends(get_session)):
     # before issuing a brand-new server-generated token.
     end_session(db, request.session.get(SESSION_KEY))
     request.session.clear()
-    token, _ = create_session(db, client_ip(request))
+    ip = client_ip(request)
+    try:
+        check_new_session(db, hash_ip(ip))
+    except QuotaExceeded as exc:
+        ctx = {
+            "error": exc.message,
+            "guest_enabled": True,
+            "guest_ttl": get_settings().guest_session_ttl_minutes,
+        }
+        return templates.TemplateResponse(request, "login.html", ctx, status_code=429)
+    token, _ = create_session(db, ip)
     request.session[SESSION_KEY] = token
     log.info("guest session started")
     return RedirectResponse("/", status_code=status.HTTP_303_SEE_OTHER)
@@ -123,4 +137,15 @@ def session_status(request: Request, db: Session = Depends(get_session)):
     guest = active_session(db, request.session.get(SESSION_KEY))
     if guest is None:
         return JSONResponse({"active": False}, status_code=status.HTTP_401_UNAUTHORIZED)
-    return {"active": True, "seconds_left": seconds_left(db, guest)}
+    return {"active": True, **usage(db, guest)}
+
+
+def usage(db: Session, guest: GuestSession) -> dict:
+    s = get_settings()
+    return {
+        "seconds_left": seconds_left(db, guest),
+        "questions_remaining": max(0, s.guest_max_questions - guest.questions_used),
+        "questions_limit": s.guest_max_questions,
+        "uploads_remaining": max(0, s.guest_max_documents - guest.uploads_used),
+        "uploads_limit": s.guest_max_documents,
+    }

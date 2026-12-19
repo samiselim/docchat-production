@@ -13,6 +13,7 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
+from app import quota
 from app.access import Principal, ui_principal
 from app.api import _chunk_counts, read_upload
 from app.config import get_settings
@@ -72,6 +73,8 @@ async def upload(
     session: Session = Depends(get_session),
     principal: Principal = Depends(ui_principal),
 ):
+    if principal.is_guest:
+        return await _guest_upload(request, file, session, principal)
     error = None
     try:
         data = await read_upload(file)
@@ -94,6 +97,43 @@ async def upload(
         "error": error,
         "message": None if error else message,
     }
+    return templates.TemplateResponse(request, "partials/documents.html", ctx)
+
+
+async def _guest_upload(request, file, session, principal):
+    """Guest upload: quota reserved first (429 when exhausted), refunded unless a new document
+    was actually stored; size, page and chunk caps are the stricter guest values."""
+    s = get_settings()
+    quota.reserve_upload(session, principal.guest_id)  # raises QuotaExceeded -> 429
+    error, message, created = None, None, False
+    try:
+        data = await read_upload(file, max_mb=s.guest_max_upload_mb)
+        with quota.processing_slot():  # raises QuotaExceeded -> 429 when busy
+            doc, created = await run_in_threadpool(
+                partial(
+                    ingest_pdf,
+                    principal=principal,
+                    max_pages=s.guest_max_pages,
+                    max_chunks=s.guest_max_chunks,
+                ),
+                session,
+                file.filename or "document.pdf",
+                data,
+            )
+        message = (
+            f"Indexed {doc.filename}: {doc.num_pages} pages."
+            if created
+            else f"{doc.filename} was already uploaded."
+        )
+    except HTTPException as exc:
+        error = exc.detail
+    except InvalidDocument as exc:
+        error = str(exc)
+    finally:
+        if not created:
+            session.rollback()
+            quota.release_upload(session, principal.guest_id)
+    ctx = _documents_ctx(session, principal) | {"error": error, "message": message}
     return templates.TemplateResponse(request, "partials/documents.html", ctx)
 
 
@@ -123,9 +163,18 @@ def chat(
     session: Session = Depends(get_session),
     principal: Principal = Depends(ui_principal),
 ):
+    max_tokens = None
+    if principal.is_guest:
+        quota.reserve_question(session, principal.guest_id)  # raises QuotaExceeded -> 429
+        max_tokens = get_settings().guest_max_output_tokens
     try:
-        result = answer_question(session, question, principal=principal)
+        result = answer_question(
+            session, question, principal=principal, max_output_tokens=max_tokens
+        )
         ctx = {"question": question, "result": result, "error": None}
     except LLMError as exc:
+        if principal.is_guest:  # provider failure is not the visitor's consumption
+            session.rollback()
+            quota.release_question(session, principal.guest_id)
         ctx = {"question": question, "result": None, "error": exc.user_message}
     return templates.TemplateResponse(request, "partials/message.html", ctx)

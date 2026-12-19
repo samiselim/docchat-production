@@ -27,6 +27,15 @@ class Settings(BaseSettings):
     # Guest mode (anonymous, temporary, isolated sessions). Disabled by default.
     guest_mode_enabled: bool = False
     guest_session_ttl_minutes: int = Field(default=30, ge=5, le=1440)
+    guest_max_documents: int = Field(default=2, ge=1, le=50)
+    guest_max_upload_mb: int = Field(default=5, ge=1, le=100)
+    guest_max_questions: int = Field(default=10, ge=1, le=1000)
+    guest_max_sessions_per_ip_per_day: int = Field(default=3, ge=1, le=10000)
+    guest_global_daily_questions: int = Field(default=100, ge=1, le=1_000_000)
+    guest_max_concurrent_processing: int = Field(default=2, ge=1, le=32)
+    guest_max_pages: int = Field(default=20, ge=1, le=1000)
+    guest_max_chunks: int = Field(default=120, ge=1, le=10000)
+    guest_max_output_tokens: int = Field(default=512, ge=64, le=8192)
 
     # Uploads / ingestion
     max_upload_mb: int = 10
@@ -63,6 +72,10 @@ class Settings(BaseSettings):
         # meaningless, so refuse the combination outright.
         if self.guest_mode_enabled and not self.admin_password.get_secret_value():
             raise ValueError("GUEST_MODE_ENABLED=true requires ADMIN_PASSWORD to be set")
+        if self.guest_max_upload_mb > self.max_upload_mb:
+            raise ValueError("GUEST_MAX_UPLOAD_MB cannot exceed MAX_UPLOAD_MB")
+        if self.guest_max_pages > self.max_pages:
+            raise ValueError("GUEST_MAX_PAGES cannot exceed MAX_PAGES")
         return self
 
     @model_validator(mode="after")

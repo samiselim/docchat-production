@@ -16,7 +16,13 @@ log = logging.getLogger(__name__)
 
 
 def ingest_pdf(
-    session: Session, filename: str, data: bytes, *, principal: Principal
+    session: Session,
+    filename: str,
+    data: bytes,
+    *,
+    principal: Principal,
+    max_pages: int | None = None,
+    max_chunks: int | None = None,
 ) -> tuple[Document, bool]:
     """Ingest a PDF for `principal`. Returns (document, created).
 
@@ -38,7 +44,7 @@ def ingest_pdf(
         return existing, False
 
     with INGEST_LATENCY.time():
-        doc = _build_document(filename, digest, data)
+        doc = _build_document(filename, digest, data, max_pages, max_chunks)
     doc.owner_type = owner["owner_type"]
     doc.guest_session_id = owner["guest_session_id"]
     session.add(doc)
@@ -52,14 +58,26 @@ def ingest_pdf(
     return doc, True
 
 
-def _build_document(filename: str, digest: str, data: bytes) -> Document:
+def _build_document(
+    filename: str,
+    digest: str,
+    data: bytes,
+    max_pages: int | None = None,
+    max_chunks: int | None = None,
+) -> Document:
     settings = get_settings()
+    max_pages = max_pages or settings.max_pages
     pages = extract_pages(data)
-    if len(pages) > settings.max_pages:
-        raise InvalidDocument(f"PDF has {len(pages)} pages; the limit is {settings.max_pages}.")
+    if len(pages) > max_pages:
+        raise InvalidDocument(f"PDF has {len(pages)} pages; the limit is {max_pages}.")
     text_chunks = chunk_pages(pages, settings.chunk_size, settings.chunk_overlap)
     if not text_chunks:
         raise InvalidDocument("No extractable text found (scanned PDFs need OCR, not supported).")
+    # Checked before embedding: embedding is the expensive step.
+    if max_chunks is not None and len(text_chunks) > max_chunks:
+        raise InvalidDocument(
+            f"This PDF has too much text ({len(text_chunks)} sections; the limit is {max_chunks})."
+        )
 
     doc = Document(
         filename=filename[:255],

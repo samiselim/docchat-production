@@ -19,6 +19,7 @@ from app.embeddings import get_embedder
 from app.guest import router as guest_router
 from app.llm import get_llm
 from app.observability import RequestContextMiddleware, configure_logging
+from app.quota import QuotaExceeded
 from app.security import (
     NotAuthenticated,
     OriginCheckMiddleware,
@@ -80,6 +81,7 @@ def create_app() -> FastAPI:
         max_body_bytes=(settings.max_upload_mb + 1) * 1024 * 1024,
     )
     app.add_exception_handler(NotAuthenticated, not_authenticated_handler)
+    app.add_exception_handler(QuotaExceeded, quota_exceeded_handler)
 
     @app.get("/healthz", tags=["ops"])
     def healthz() -> dict:
@@ -114,6 +116,11 @@ def create_app() -> FastAPI:
     app.include_router(api_router, dependencies=[Depends(require_api_auth)])
     app.include_router(ui_router)
     return app
+
+
+def quota_exceeded_handler(request, exc: QuotaExceeded) -> JSONResponse:
+    # HTMX surfaces `detail` as a toast (static/app.js); API-style clients get the same JSON.
+    return JSONResponse({"detail": exc.message, "limit": exc.limit}, status_code=429)
 
 
 def _version() -> str:

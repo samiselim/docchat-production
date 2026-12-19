@@ -67,6 +67,7 @@ def answer_question(
     document_ids: list[int] | None = None,
     *,
     principal: Principal,
+    max_output_tokens: int | None = None,
 ) -> ChatAnswer:
     settings = get_settings()
     hits = search(
@@ -79,7 +80,9 @@ def answer_question(
     llm = get_llm()
     try:
         resp = llm.generate(
-            SYSTEM_PROMPT, build_prompt(question, hits), settings.llm_max_output_tokens
+            SYSTEM_PROMPT,
+            build_prompt(question, hits),
+            max_output_tokens or settings.llm_max_output_tokens,
         )
     except LLMError as exc:
         kind = "rate_limited" if isinstance(exc, LLMRateLimitError) else "error"
