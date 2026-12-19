@@ -1,0 +1,36 @@
+# Local development stack: `make up`
+name: docchat
+
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-docchat}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-docchat}
+      POSTGRES_DB: ${POSTGRES_DB:-docchat}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  app:
+    build: .
+    image: docchat:local
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-docchat}:${POSTGRES_PASSWORD:-docchat}@db:5432/${POSTGRES_DB:-docchat}
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:
