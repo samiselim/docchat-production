@@ -1,0 +1,24 @@
+<div class="msg user">{{ question }}</div>
+{% if error %}
+<div class="msg bot error" role="alert">{{ error }}</div>
+{% else %}
+<div class="msg bot">
+  <div class="answer">{{ result.answer }}</div>
+  {% set shown = result.citations | selectattr("cited") | list or result.citations %}
+  {% if shown %}
+  <details class="sources">
+    <summary>{{ shown | length }} source{{ "s" if shown | length != 1 }}</summary>
+    <ol>
+      {% for c in shown %}
+      <li>
+        <span class="tag">S{{ c.n }}</span>
+        <strong>{{ c.filename }}</strong>, page {{ c.page }} <span class="score">({{ "%.2f" | format(c.score) }})</span>
+        <blockquote>{{ c.snippet }}{% if c.snippet | length >= 400 %}…{% endif %}</blockquote>
+      </li>
+      {% endfor %}
+    </ol>
+  </details>
+  {% endif %}
+  {% if result.provider %}<div class="usage">{{ result.provider }} · {{ result.input_tokens }} in / {{ result.output_tokens }} out tokens</div>{% endif %}
+</div>
+{% endif %}

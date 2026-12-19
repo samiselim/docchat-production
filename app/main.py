@@ -2,14 +2,17 @@
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from app import db
 from app.api import router as api_router
 from app.config import get_settings
 from app.embeddings import get_embedder
+from app.ui import router as ui_router
 
 
 @asynccontextmanager
@@ -37,7 +40,9 @@ def create_app() -> FastAPI:
             status_code=200 if ok else 503,
         )
 
+    app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
     app.include_router(api_router)
+    app.include_router(ui_router)
     return app
 
 

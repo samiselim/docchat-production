@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block nav %}
+<div class="meta">
+  <span class="pill" title="LLM provider">{{ provider }} · {{ model }}</span>
+  {% if auth_enabled %}<form method="post" action="/logout"><button class="link">Log out</button></form>{% endif %}
+</div>
+{% endblock %}
+{% block content %}
+<main class="layout">
+  <aside class="panel">
+    <h2>Documents</h2>
+    <form class="upload" hx-post="/ui/upload" hx-encoding="multipart/form-data"
+          hx-target="#documents" hx-swap="outerHTML" hx-indicator="#upload-spinner"
+          hx-on::after-request="if(event.detail.successful) this.reset()">
+      <label class="drop">
+        <input type="file" name="file" accept="application/pdf,.pdf" required>
+        <span>Choose a PDF (max {{ max_upload_mb }} MB)</span>
+      </label>
+      <button type="submit">Upload &amp; index</button>
+      <span id="upload-spinner" class="htmx-indicator">Indexing…</span>
+    </form>
+    {% include "partials/documents.html" %}
+  </aside>
+
+  <section class="panel chat">
+    <h2>Chat</h2>
+    <div id="messages" class="messages">
+      <div class="hint">Ask a question about your documents. Answers cite their sources like <code>[S1]</code>.</div>
+    </div>
+    <form class="ask" hx-post="/ui/chat" hx-target="#messages" hx-swap="beforeend scroll:bottom"
+          hx-indicator="#ask-spinner" hx-disabled-elt="find button"
+          hx-on::after-request="if(event.detail.successful) this.reset()">
+      <input name="question" placeholder="e.g. What does the document say about backups?"
+             maxlength="2000" required autocomplete="off">
+      <button type="submit">Ask</button>
+      <span id="ask-spinner" class="htmx-indicator">Thinking…</span>
+    </form>
+  </section>
+</main>
+{% endblock %}

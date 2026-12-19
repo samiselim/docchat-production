@@ -1,0 +1,56 @@
+:root {
+  --bg: #f6f7f9; --panel: #fff; --ink: #1d2330; --muted: #677085; --line: #e3e6ec;
+  --accent: #2f6fed; --accent-ink: #fff; --ok: #1f7a4d; --err: #b42318; --radius: 10px;
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: var(--ink); background: var(--bg);
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #11141a; --panel: #191d25; --ink: #e6e8ee; --muted: #9aa3b5; --line: #2a303b; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+.topbar { display: flex; justify-content: space-between; align-items: center;
+  padding: 12px 24px; border-bottom: 1px solid var(--line); background: var(--panel); }
+.brand { font-weight: 700; font-size: 18px; } .logo { color: var(--accent); }
+.meta { display: flex; gap: 12px; align-items: center; }
+.pill { font-size: 12px; color: var(--muted); border: 1px solid var(--line); padding: 3px 10px; border-radius: 99px; }
+.layout { display: grid; grid-template-columns: 340px 1fr; gap: 20px; padding: 20px 24px;
+  max-width: 1200px; margin: 0 auto; height: calc(100vh - 58px); }
+@media (max-width: 800px) { .layout { grid-template-columns: 1fr; height: auto; } }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 16px; overflow: auto; }
+h2 { font-size: 14px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 12px; }
+button { background: var(--accent); color: var(--accent-ink); border: 0; border-radius: 8px;
+  padding: 9px 14px; font: inherit; font-weight: 600; cursor: pointer; }
+button:disabled { opacity: .6; cursor: progress; }
+button.link { background: none; color: var(--muted); padding: 0; font-weight: 500; }
+button.link.danger:hover { color: var(--err); }
+input[type=text], input:not([type]), input[type=password] { font: inherit; color: inherit;
+  background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px; width: 100%; }
+.upload { display: grid; gap: 8px; margin-bottom: 14px; }
+.drop { display: grid; gap: 6px; border: 1px dashed var(--line); border-radius: 8px; padding: 12px;
+  font-size: 13px; color: var(--muted); cursor: pointer; }
+.doclist { list-style: none; padding: 0; margin: 0; }
+.doclist li { display: flex; justify-content: space-between; gap: 8px; align-items: center;
+  padding: 10px 0; border-top: 1px solid var(--line); }
+.docname { font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
+.docmeta, .empty, .hint, .usage, .score { color: var(--muted); font-size: 12px; }
+.flash { padding: 8px 10px; border-radius: 8px; font-size: 13px; margin-bottom: 8px; }
+.flash.ok { background: color-mix(in srgb, var(--ok) 12%, transparent); color: var(--ok); }
+.flash.error { background: color-mix(in srgb, var(--err) 12%, transparent); color: var(--err); }
+.chat { display: flex; flex-direction: column; }
+.messages { flex: 1; overflow: auto; display: flex; flex-direction: column; gap: 10px; padding-bottom: 12px; }
+.msg { max-width: 85%; padding: 10px 14px; border-radius: 12px; line-height: 1.5; }
+.msg.user, .answer { white-space: pre-wrap; }
+.msg.user { align-self: flex-end; background: var(--accent); color: var(--accent-ink); }
+.msg.bot { align-self: flex-start; background: var(--bg); border: 1px solid var(--line); }
+.msg.bot.error { color: var(--err); }
+.sources { margin-top: 8px; font-size: 13px; white-space: normal; }
+.sources summary { cursor: pointer; color: var(--muted); }
+.sources ol { padding-left: 0; list-style: none; }
+.sources blockquote { margin: 4px 0 10px; padding-left: 10px; border-left: 3px solid var(--line); color: var(--muted); }
+.tag { background: var(--accent); color: var(--accent-ink); border-radius: 4px; padding: 0 5px; font-size: 11px; font-weight: 700; }
+.ask { display: flex; gap: 8px; align-items: center; border-top: 1px solid var(--line); padding-top: 12px; }
+.htmx-indicator { display: none; color: var(--muted); font-size: 13px; }
+.htmx-request .htmx-indicator, .htmx-request.htmx-indicator { display: inline; }
+.login { max-width: 360px; margin: 12vh auto; display: grid; gap: 12px; }

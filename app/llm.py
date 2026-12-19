@@ -197,7 +197,10 @@ class MockClient(LLMClient):
         if sources:
             first = sources[0]
             tag = first.split("]")[0] + "]"
-            snippet = first.split("\n")[0][len(tag) :].strip()[:300]
+            snippet = first[len(tag) :].strip()
+            if snippet.startswith("(") and ")" in snippet:  # drop "(file.pdf, page N)" prefix
+                snippet = snippet.split(")", 1)[1].strip()
+            snippet = snippet[:300]
             text = (
                 f"(mock answer — set LLM_PROVIDER and an API key for real answers) "
                 f"Based on the documents: {snippet} {tag}"

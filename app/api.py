@@ -10,7 +10,9 @@ from app.config import get_settings
 from app.db import get_session
 from app.documents import delete_document, ingest_pdf, list_documents
 from app.ingest import InvalidDocument
+from app.llm import LLMError, LLMRateLimitError
 from app.models import Chunk
+from app.rag import answer_question
 from app.retrieval import search
 
 router = APIRouter(prefix="/api")
@@ -106,3 +108,47 @@ class SearchHit(BaseModel):
 def search_chunks(body: SearchIn, session: Session = Depends(get_session)):
     hits = search(session, body.query, body.top_k, body.document_ids, get_settings().min_score)
     return [SearchHit(**h.__dict__) for h in hits]
+
+
+class ChatIn(BaseModel):
+    question: str = Field(min_length=1, max_length=2000)
+    document_ids: list[int] | None = None
+
+
+class CitationOut(BaseModel):
+    n: int
+    document_id: int
+    filename: str
+    page: int
+    score: float
+    snippet: str
+    cited: bool
+
+
+class ChatOut(BaseModel):
+    answer: str
+    citations: list[CitationOut]
+    provider: str
+    model: str
+    input_tokens: int
+    output_tokens: int
+
+
+@router.post("/chat", response_model=ChatOut)
+def chat(body: ChatIn, session: Session = Depends(get_session)):
+    try:
+        result = answer_question(session, body.question, body.document_ids)
+    except LLMRateLimitError as exc:
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS, exc.user_message, headers={"Retry-After": "60"}
+        ) from exc
+    except LLMError as exc:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, exc.user_message) from exc
+    return ChatOut(
+        answer=result.answer,
+        citations=[CitationOut(**c.__dict__) for c in result.citations],
+        provider=result.provider,
+        model=result.model,
+        input_tokens=result.input_tokens,
+        output_tokens=result.output_tokens,
+    )

@@ -1,0 +1,20 @@
+<div id="documents">
+  {% if error %}<div class="flash error" role="alert">{{ error }}</div>{% endif %}
+  {% if message %}<div class="flash ok" role="status">{{ message }}</div>{% endif %}
+  {% if documents %}
+  <ul class="doclist">
+    {% for d in documents %}
+    <li>
+      <div>
+        <div class="docname" title="{{ d.filename }}">{{ d.filename }}</div>
+        <div class="docmeta">{{ d.num_pages }} pages · {{ counts.get(d.id, 0) }} chunks · {{ (d.size_bytes / 1024) | round(0) | int }} KB</div>
+      </div>
+      <button class="link danger" hx-delete="/ui/documents/{{ d.id }}" hx-target="#documents"
+              hx-swap="outerHTML" hx-confirm="Delete {{ d.filename }}?">Delete</button>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="empty">No documents yet. Upload a PDF to get started.</p>
+  {% endif %}
+</div>
