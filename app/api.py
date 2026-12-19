@@ -1,7 +1,7 @@
 """JSON API routes."""
 
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, status
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
@@ -11,6 +11,7 @@ from app.db import get_session
 from app.documents import delete_document, ingest_pdf, list_documents
 from app.ingest import InvalidDocument
 from app.models import Chunk
+from app.retrieval import search
 
 router = APIRouter(prefix="/api")
 
@@ -84,3 +85,24 @@ def get_documents(session: Session = Depends(get_session)):
 def remove_document(document_id: int, session: Session = Depends(get_session)):
     if not delete_document(session, document_id):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Document not found.")
+
+
+class SearchIn(BaseModel):
+    query: str = Field(min_length=1, max_length=2000)
+    top_k: int = Field(default=5, ge=1, le=20)
+    document_ids: list[int] | None = None
+
+
+class SearchHit(BaseModel):
+    chunk_id: int
+    document_id: int
+    filename: str
+    page: int
+    score: float
+    content: str
+
+
+@router.post("/search", response_model=list[SearchHit])
+def search_chunks(body: SearchIn, session: Session = Depends(get_session)):
+    hits = search(session, body.query, body.top_k, body.document_ids, get_settings().min_score)
+    return [SearchHit(**h.__dict__) for h in hits]

@@ -25,6 +25,10 @@ class Settings(BaseSettings):
     embedding_model: str = "BAAI/bge-small-en-v1.5"
     embedding_cache_dir: str | None = None
 
+    # Retrieval
+    top_k: int = 5
+    min_score: float = 0.2
+
 
 @lru_cache
 def get_settings() -> Settings:
