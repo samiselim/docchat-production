@@ -48,4 +48,4 @@ def test_rejects_oversize(client, monkeypatch):
 def test_rejects_pdf_without_text(client, pdf_factory):
     r = _upload(client, pdf_factory([""]))
     assert r.status_code == 422
-    assert "No extractable text" in r.json()["detail"]
+    assert "scanned or image-only" in r.json()["detail"]
