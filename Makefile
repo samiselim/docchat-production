@@ -7,15 +7,25 @@ help: ## Show targets
 install: ## Install deps with uv
 	uv sync
 
-up: ## Run the full stack locally
-	docker compose up -d --build
-	@echo "App: http://localhost:8000"
+up: ## Run everything locally: app, Postgres, Prometheus, Grafana, Uptime Kuma
+	docker compose --profile monitoring up -d --build --wait
+	@echo ""
+	@echo "  App          http://localhost:8000"
+	@echo "  Grafana      http://localhost:3000   (admin / admin)"
+	@echo "  Prometheus   http://localhost:9090"
+	@echo "  Uptime Kuma  http://localhost:3001"
 
-down: ## Stop the local stack
-	docker compose down
+up-app: ## Run only app + Postgres
+	docker compose up -d --build --wait
+
+down: ## Stop the local stack (keeps data volumes)
+	docker compose --profile monitoring down
+
+clean: ## Stop the local stack AND delete local data volumes
+	docker compose --profile monitoring down -v
 
 logs: ## Tail logs
-	docker compose logs -f
+	docker compose --profile monitoring logs -f
 
 db: ## Start only Postgres (for tests / local dev)
 	docker compose up -d --wait db

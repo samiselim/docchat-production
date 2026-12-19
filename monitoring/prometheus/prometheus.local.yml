@@ -1,0 +1,19 @@
+# Local dev scrape config (no Traefik locally).
+global:
+  scrape_interval: 10s
+  evaluation_interval: 10s
+  external_labels:
+    env: local
+
+rule_files:
+  - /etc/prometheus/alerts.yml
+
+scrape_configs:
+  - job_name: docchat
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["app:8000"]
+
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]

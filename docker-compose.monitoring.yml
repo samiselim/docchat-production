@@ -1,0 +1,52 @@
+# Production monitoring overlay:
+#   docker compose -f docker-compose.prod.yml -f docker-compose.monitoring.yml up -d
+# Grafana:     https://grafana.<DOMAIN>  (admin / GRAFANA_ADMIN_PASSWORD)
+# Uptime Kuma: https://status.<DOMAIN>   (create the admin account on first visit)
+# Prometheus is NOT exposed; it scrapes app + Traefik over the private `monitoring` network.
+services:
+  # Join the existing services to the monitoring network (lists merge with the base file).
+  app:
+    networks: [monitoring]
+  traefik:
+    networks: [monitoring]
+
+  prometheus:
+    extends: { file: monitoring/compose.services.yml, service: prometheus }
+    networks: [monitoring]
+    logging: { driver: json-file, options: { max-size: "10m", max-file: "3" } }
+
+  grafana:
+    extends: { file: monitoring/compose.services.yml, service: grafana }
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD}
+      GF_SERVER_ROOT_URL: https://grafana.${DOMAIN}
+      GF_SECURITY_COOKIE_SECURE: "true"
+    networks: [web, monitoring]
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.grafana.rule=Host(`grafana.${DOMAIN}`)
+      - traefik.http.routers.grafana.entrypoints=websecure
+      - traefik.http.routers.grafana.tls.certresolver=le
+      - traefik.http.services.grafana.loadbalancer.server.port=3000
+    logging: { driver: json-file, options: { max-size: "10m", max-file: "3" } }
+
+  uptime-kuma:
+    extends: { file: monitoring/compose.services.yml, service: uptime-kuma }
+    networks: [web]
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.kuma.rule=Host(`status.${DOMAIN}`)
+      - traefik.http.routers.kuma.entrypoints=websecure
+      - traefik.http.routers.kuma.tls.certresolver=le
+      - traefik.http.services.kuma.loadbalancer.server.port=3001
+    logging: { driver: json-file, options: { max-size: "10m", max-file: "3" } }
+
+networks:
+  monitoring:
+    name: docchat_monitoring
+    internal: true
+
+volumes:
+  prometheus_data:
+  grafana_data:
+  uptime_kuma_data:

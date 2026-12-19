@@ -45,5 +45,32 @@ services:
         condition: service_completed_successfully
     restart: unless-stopped
 
+  # ---- monitoring (profile "monitoring"; `make up` enables it) ----
+  prometheus:
+    extends: { file: monitoring/compose.services.yml, service: prometheus }
+    profiles: [monitoring]
+    command:
+      - --config.file=/etc/prometheus/prometheus.local.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=2d
+      - --web.enable-lifecycle
+    ports: ["127.0.0.1:9090:9090"]
+
+  grafana:
+    extends: { file: monitoring/compose.services.yml, service: grafana }
+    profiles: [monitoring]
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+    ports: ["127.0.0.1:3000:3000"]
+
+  uptime-kuma:
+    extends: { file: monitoring/compose.services.yml, service: uptime-kuma }
+    profiles: [monitoring]
+    ports: ["127.0.0.1:3001:3001"]
+
 volumes:
   pgdata:
+  prometheus_data:
+  grafana_data:
+  uptime_kuma_data:

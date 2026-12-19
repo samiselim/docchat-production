@@ -1,0 +1,44 @@
+# Alert rules. Visible in Prometheus (/alerts) and Grafana. External paging is done by
+# Uptime Kuma (HTTP + backup heartbeat monitors) so no Alertmanager is needed at this scale.
+groups:
+  - name: docchat-slo
+    rules:
+      - alert: DocchatDown
+        expr: up{job="docchat"} == 0
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: docchat app is not being scraped (down or unreachable)
+
+      - alert: HighErrorRate
+        expr: |
+          sum(rate(http_requests_total{job="docchat",status=~"5.."}[5m]))
+            / clamp_min(sum(rate(http_requests_total{job="docchat"}[5m])), 1e-9) > 0.05
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: More than 5% of requests are failing with 5xx
+
+      - alert: HighLatencyP95
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le) (rate(http_request_duration_seconds_bucket{job="docchat",route!~"/api/chat|/ui/chat|/api/documents|/ui/upload"}[5m]))
+          ) > 1
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: p95 latency of non-LLM endpoints above 1s
+
+      - alert: LLMRateLimited
+        expr: increase(llm_errors_total{kind="rate_limited"}[15m]) > 5
+        labels: { severity: warning }
+        annotations:
+          summary: LLM provider is rate-limiting (free-tier quota); users see friendly errors
+
+      - alert: LLMSlow
+        expr: |
+          histogram_quantile(0.95, sum by (le) (rate(llm_request_duration_seconds_bucket[15m]))) > 20
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: LLM p95 latency above 20s
