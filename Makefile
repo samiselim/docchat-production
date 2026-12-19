@@ -45,6 +45,15 @@ ci: lint test scan ## Run the same gates as CI, locally
 	docker run --rm -v "$$PWD:/mnt" -w /mnt koalaman/shellcheck:stable scripts/*.sh
 	docker run --rm -v "$$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact --exit-code 1
 
+backup: ## Backup the local DB (local-only dump under backups/)
+	COMPOSE_FILE=docker-compose.yml scripts/backup.sh
+
+restore-latest: ## Restore the newest local dump into a scratch DB and verify it
+	COMPOSE_FILE=docker-compose.yml scripts/restore.sh --latest
+
+backup-test: ## End-to-end backup -> restore drill on the local stack
+	scripts/test-backup-restore.sh
+
 # ---------------------------------------------------------------- infrastructure
 tf-plan: ## Offline terraform plan for OCI + AWS (dummy values, no account needed)
 	scripts/tf-plan-offline.sh oci

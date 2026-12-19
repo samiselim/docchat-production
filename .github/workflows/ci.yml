@@ -111,6 +111,15 @@ jobs:
           DOMAIN=example.com ACME_EMAIL=ops@example.com POSTGRES_PASSWORD=x IMAGE_TAG=ci \
             docker compose -f docker-compose.prod.yml config -q
 
+  backup-restore:
+    name: Backup/restore drill
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: scripts/test-backup-restore.sh
+      - if: failure()
+        run: docker compose logs --tail 100
+
   terraform:
     name: Terraform fmt + validate
     runs-on: ubuntu-latest
