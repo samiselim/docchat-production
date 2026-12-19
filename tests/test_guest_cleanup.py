@@ -47,10 +47,12 @@ def expire(db, guest_id):
 
 
 def counts(db):
+    """Row counts excluding the shared demo document (created at startup in guest mode)."""
+    not_demo = "document_id IN (SELECT id FROM documents WHERE owner_type <> 'demo')"
     return {
         "sessions": db.scalar(text("SELECT count(*) FROM guest_sessions")),
-        "documents": db.scalar(text("SELECT count(*) FROM documents")),
-        "chunks": db.scalar(text("SELECT count(*) FROM chunks")),
+        "documents": db.scalar(text("SELECT count(*) FROM documents WHERE owner_type <> 'demo'")),
+        "chunks": db.scalar(text(f"SELECT count(*) FROM chunks WHERE {not_demo}")),  # noqa: S608
     }
 
 
@@ -67,7 +69,7 @@ def test_removes_only_expired_guest_data(db_session, guest_mode):
     assert (result.sessions, result.documents, result.skipped) == (1, 1, False)
     owners = sorted(db_session.scalars(select(Document.owner_type)).all())
     assert owners == ["admin", "demo", "guest"]
-    assert counts(db_session) == {"sessions": 1, "documents": 3, "chunks": 3}
+    assert counts(db_session) == {"sessions": 1, "documents": 2, "chunks": 2}  # + demo kept
 
 
 def test_cleanup_is_idempotent(db_session, guest_mode):

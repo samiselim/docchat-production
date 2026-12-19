@@ -87,7 +87,8 @@ def test_startup_initializes_demo_when_guest_mode_enabled(db_session, guest_mode
     assert demo_count(db_session) == 1
 
 
-def test_startup_skips_demo_when_guest_mode_disabled(db_session):
+def test_startup_skips_demo_when_guest_mode_disabled(db_session, monkeypatch):
+    monkeypatch.setattr(get_settings(), "guest_mode_enabled", False)
     with TestClient(create_app()):
         pass
     assert demo_count(db_session) == 0

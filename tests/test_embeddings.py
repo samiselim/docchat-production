@@ -49,5 +49,6 @@ def test_ingest_stores_embeddings(client, db_session, pdf_factory):
         "/api/documents", files={"file": ("a.pdf", pdf_factory(["alpha beta"]), "application/pdf")}
     )
     assert r.status_code == 201
-    chunk = db_session.scalars(select(Chunk)).one()
+    doc_id = r.json()["id"]
+    chunk = db_session.scalars(select(Chunk).where(Chunk.document_id == doc_id)).one()
     assert len(chunk.embedding) == EMBEDDING_DIM

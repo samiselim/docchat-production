@@ -29,7 +29,8 @@ def test_login_offers_both_options_with_limits_and_privacy(anon_client, guest_mo
     assert "Privacy notice" in html and "confidential" in html and "backups" in html
 
 
-def test_login_without_guest_mode_is_unchanged(anon_client):
+def test_login_without_guest_mode_is_unchanged(anon_client, monkeypatch):
+    monkeypatch.setattr(get_settings(), "guest_mode_enabled", False)
     html = anon_client.get("/login").text
     assert "Continue as Guest" not in html and "Privacy notice" not in html
     assert "Sign In" in html and 'name="password"' in html

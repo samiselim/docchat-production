@@ -23,8 +23,13 @@ def start_guest(client):
 # ---------------------------------------------------------------- feature flag
 
 
-def test_guest_mode_disabled_by_default(anon_client):
-    assert get_settings().guest_mode_enabled is False
+def test_guest_mode_defaults_to_disabled(monkeypatch):
+    monkeypatch.delenv("GUEST_MODE_ENABLED", raising=False)
+    assert Settings(_env_file=None).guest_mode_enabled is False
+
+
+def test_guest_mode_disabled(anon_client, monkeypatch):
+    monkeypatch.setattr(get_settings(), "guest_mode_enabled", False)
     assert anon_client.post("/guest/start", follow_redirects=False).status_code == 404
     assert anon_client.get("/guest/session").status_code == 404
     assert "Continue as Guest" not in anon_client.get("/login").text
