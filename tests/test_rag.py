@@ -3,7 +3,7 @@ import pytest
 from app import llm as llm_mod
 from app.access import ADMIN
 from app.llm import LLMRateLimitError, LLMResponse
-from app.rag import NO_CONTEXT_ANSWER, answer_question, build_prompt
+from app.rag import NO_CONTEXT_ANSWER, SYSTEM_PROMPT, answer_question, build_prompt
 from app.retrieval import RetrievedChunk
 
 
@@ -84,3 +84,11 @@ def test_mock_provider_end_to_end(client, pdf_factory, monkeypatch):
     body = client.post("/api/chat", json={"question": "what stores embeddings?"}).json()
     assert body["provider"] == "mock"
     assert "[S1]" in body["answer"]
+
+
+def test_language_rule_names_no_specific_language():
+    # Naming an example language ("for example Arabic") made gemini-3.5-flash-lite answer
+    # English questions in Arabic in production. Keep the rule language-neutral.
+    rule = next(line for line in SYSTEM_PROMPT.splitlines() if "language" in line)
+    assert "same language as the question" in rule
+    assert not any(lang in SYSTEM_PROMPT for lang in ("Arabic", "English", "French", "Spanish"))

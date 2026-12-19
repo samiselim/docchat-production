@@ -230,7 +230,7 @@ Grafana picks up the dashboard change automatically (file provisioning).
 | 1 | Containers | `$DC ps` | all `Up`; app and db `(healthy)` |
 | 2 | Readiness | `curl -fsS https://$DOMAIN/readyz \| jq` | `status: ok`, `migration.state: current`, `expected: 0003` |
 | 3 | Deployed version | same JSON `version`; `scripts/deploy.sh --status` | the merge commit SHA |
-| 4 | HTTPS / redirect | `curl -sI http://$DOMAIN \| head -1`; `curl -sI https://$DOMAIN/login \| head -1` | `301`; `200` |
+| 4 | HTTPS / redirect | `curl -sI http://$DOMAIN/login \| grep -iE '^(HTTP\|location)'`; `curl -s -o /dev/null -w '%{http_code}\n' https://$DOMAIN/login` | `308` (Traefik v3 permanent redirect) to `https://$DOMAIN/login`; `200` (use GET: `curl -I` sends HEAD, which the route answers with `405`) |
 | 5 | Schema | section D queries | `0003`; admin count = before |
 | 6 | Admin login | browser: `/login` → Sign In | admin workspace, **no** Guest Mode bar |
 | 7 | Admin documents | admin UI / `curl -H "Authorization: Bearer <ADMIN_PASSWORD>" https://$DOMAIN/api/documents` | same documents as before |
