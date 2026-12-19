@@ -1,0 +1,124 @@
+# Manual setup steps (things that need your accounts)
+
+Everything that could run without your credentials has been built and checked: the local stack,
+tests, Docker images (pushed to GHCR by CI), `terraform validate`, offline `terraform plan` for
+OCI and AWS, cloud-init schema validation, and a local deploy → rollback rehearsal. The steps below
+need your accounts or create real cloud resources. Do them in order. Total time is about 45 minutes,
+not counting OCI capacity waits.
+
+> Cost: every step stays within free tiers (Oracle Cloud Always Free, DuckDNS, GHCR, GitHub
+> Actions on a public repo, Gemini API free tier). The AWS module is **never applied**; it is
+> planned in CI only.
+
+---
+
+## 1. Gemini API key (2 min)
+1. Open <https://aistudio.google.com/apikey>, then click **Create API key**.
+2. Keep it for step 6 (`GEMINI_API_KEY`). Without a key the app runs in mock mode.
+3. Check the current free-tier model name. The default is `gemini-2.5-flash`. If Google has
+   retired it, set `LLM_MODEL=<current flash model>` in `.env`.
+
+## 2. DuckDNS (2 min)
+1. Sign in at <https://www.duckdns.org> and create a subdomain, e.g. `docchat-yourname`.
+2. Copy the account **token** for step 3.
+
+## 3. Oracle Cloud: API key and Terraform variables (15 min)
+1. Create an account at <https://www.oracle.com/cloud/free/> and choose your **home region**
+   carefully: Always Free A1 instances must live there.
+2. Console → Profile → **My profile → API keys → Add API key → Generate**. Download the
+   private key to `~/.oci/oci_api_key.pem` (`chmod 600`). Copy the config snippet it shows
+   (tenancy, user, fingerprint, region).
+3. Create the CI deploy key (used only by GitHub Actions):
+   ```bash
+   ssh-keygen -t ed25519 -N "" -C github-actions-deploy -f ~/.ssh/docchat_deploy
+   ```
+4. Fill in the Terraform variables:
+   ```bash
+   cp infra/oci/terraform.tfvars.example infra/oci/terraform.tfvars   # gitignored
+   # tenancy/user/fingerprint/region/private_key_path from step 2
+   # ssh_public_key        = contents of ~/.ssh/id_ed25519.pub (your own key)
+   # deploy_ssh_public_key = contents of ~/.ssh/docchat_deploy.pub
+   # duckdns_subdomain / duckdns_token from step 2 above
+   ```
+5. Dry run: `make oci-plan`. Expect `Plan: 10 to add`.
+
+## 4. Create the VM (`terraform apply`), which creates real resources (5 min up to hours)
+```bash
+make oci-apply        # = scripts/oci-apply-retry.sh
+```
+- **"Out of host capacity"** is normal for A1 in busy regions. The script retries every
+  2 minutes (60 attempts by default) and rotates availability domains. For a long wait, run
+  `MAX_ATTEMPTS=500 SLEEP_S=300 scripts/oci-apply-retry.sh` inside `tmux`.
+- Upgrading the tenancy to **Pay-As-You-Go** makes A1 capacity much easier to get. You still
+  pay $0 inside Always Free limits. Add a budget alert at $1 if you do.
+- cloud-init needs about 5 minutes after the apply to install Docker, fail2ban and the timers.
+  Check progress with `ssh ubuntu@<ip> cloud-init status --wait`.
+- Note the outputs: `terraform -chdir=infra/oci output`.
+
+## 5. GitHub secrets and variables (5 min)
+Repository → **Settings → Secrets and variables → Actions**:
+
+| Kind | Name | Value |
+|---|---|---|
+| Secret | `DEPLOY_HOST` | `public_ip` output |
+| Secret | `DEPLOY_SSH_KEY` | contents of `~/.ssh/docchat_deploy` (the **private** key) |
+| Secret | `DEPLOY_KNOWN_HOSTS` | output of `ssh-keyscan <public_ip>`, run **after** you verified the host by logging in once |
+| Secret | `DEPLOY_USER` | optional, defaults to `deploy` |
+| Variable | `DEPLOY_DOMAIN` | `docchat-yourname.duckdns.org` |
+
+Or from the CLI:
+```bash
+gh secret set DEPLOY_HOST --body "<public_ip>"
+gh secret set DEPLOY_SSH_KEY < ~/.ssh/docchat_deploy
+ssh-keyscan <public_ip> | gh secret set DEPLOY_KNOWN_HOSTS
+gh variable set DEPLOY_DOMAIN --body "docchat-yourname.duckdns.org"
+```
+Optional: Settings → Environments → `production`, then add yourself as a required reviewer to
+gate deploys. Settings → Branches, then require the CI checks on `main`.
+
+> The GHCR image `ghcr.io/samiselim/docchat-production` is **public** (checked with an
+> anonymous pull), so the server needs no registry credentials. If you make it private,
+> add a `GHCR_PULL_TOKEN` secret (a PAT with `read:packages`).
+
+## 6. Production `.env` on the server (3 min)
+```bash
+cp .env.production.example /tmp/docchat.env && $EDITOR /tmp/docchat.env   # fill every value
+scp /tmp/docchat.env deploy@<public_ip>:/opt/docchat/.env
+ssh deploy@<public_ip> 'chmod 600 /opt/docchat/.env' && rm /tmp/docchat.env
+```
+Setting `GRAFANA_ADMIN_PASSWORD` turns on the monitoring stack at `grafana.<domain>` and
+`status.<domain>`. DuckDNS resolves subdomains automatically.
+
+## 7. First deploy (2 min)
+**Actions → CD → Run workflow** (or push any commit to `main`). The deploy job now runs: it
+syncs the compose files and scripts, runs migrations, passes the readiness gate, then checks
+`https://<domain>/readyz` through Traefik. Let's Encrypt issues the certificate on the first request.
+
+## 8. Uptime Kuma (5 min)
+Open `https://status.<domain>` and create the admin account. Then add:
+1. **HTTP(s) – Keyword** monitor for `https://<domain>/readyz` with keyword `"status":"ok"`
+   and a 60s interval.
+2. **Push** monitor named "nightly backup" with a 25h heartbeat interval. Copy its push URL
+   into the backup config on the VM:
+   ```bash
+   ssh ubuntu@<ip> 'echo "BACKUP_HEARTBEAT_URL=<push-url>" | sudo tee -a /etc/docchat/backup.env'
+   ```
+3. A notification channel (Telegram, email, ntfy…) on both monitors.
+
+## 9. Verify backups (2 min)
+```bash
+ssh ubuntu@<ip> 'sudo systemctl start docchat-backup.service && journalctl -u docchat-backup -n 20'
+ssh deploy@<ip> '/opt/docchat/scripts/restore.sh --from-oci latest'   # rehearsal into a scratch DB
+```
+
+## 10. Optional hardening
+- Remote Terraform state: create a bucket and use the OCI S3-compatible endpoint as an `s3`
+  backend (needs a Customer Secret Key). Until then, keep `infra/oci/terraform.tfstate` safe:
+  it contains the DuckDNS token.
+- Restrict `ssh_allowed_cidr` if you move deploys to a self-hosted runner.
+- Rotate secrets on a schedule: see [RUNBOOK.md](RUNBOOK.md#rotate-secrets).
+
+## Tear down
+```bash
+make destroy     # asks for confirmation; deletes the VM, network and backup bucket
+```

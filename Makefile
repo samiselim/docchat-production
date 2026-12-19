@@ -80,6 +80,9 @@ destroy: ## Tear down ALL cloud resources (OCI VM, network, backup bucket)
 	@read -r -p "Destroy OCI infrastructure? Type 'destroy' to confirm: " ans && [ "$$ans" = destroy ]
 	terraform -chdir=infra/oci destroy
 
+gifs: ## Re-render terminal GIFs with charmbracelet/vhs (needs vhs + ttyd; stack running)
+	for t in tests terraform-plan local-run; do vhs docs/tapes/$$t.tape; done
+
 lint: ## Lint + format check
 	uv run ruff check .
 	uv run ruff format --check .
