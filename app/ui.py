@@ -19,15 +19,25 @@ from app.access import Principal, ui_principal
 from app.api import _chunk_counts, read_upload
 from app.config import get_settings
 from app.db import get_session
+from app.demo import SUGGESTED_QUESTIONS
 from app.documents import delete_document, ingest_pdf, list_documents
 from app.ingest import InvalidDocument
 from app.llm import LLMError, get_llm
+from app.models import GuestSession
 from app.rag import answer_question
 from app.ratelimit import rate_limit
 from app.security import auth_enabled
 
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
 router = APIRouter(include_in_schema=False)
+
+
+def _guest_ctx(session: Session, principal: Principal) -> dict:
+    """Live quota/expiry numbers for the guest status bar (re-read: counters change in SQL)."""
+    if not principal.is_guest:
+        return {}
+    guest = session.get(GuestSession, principal.guest_id, populate_existing=True)
+    return {"guest": guest_mod.usage(session, guest)} if guest else {}
 
 
 def _documents_ctx(session: Session, principal: Principal) -> dict:
@@ -43,12 +53,21 @@ def index(
     principal: Principal = Depends(ui_principal),
 ):
     llm = get_llm()
-    ctx = _documents_ctx(session, principal) | {
-        "provider": llm.provider,
-        "model": llm.model,
-        "max_upload_mb": get_settings().max_upload_mb,
-        "auth_enabled": auth_enabled(),
-    }
+    ctx = (
+        _documents_ctx(session, principal)
+        | {
+            "provider": llm.provider,
+            "model": llm.model,
+            "max_upload_mb": get_settings().max_upload_mb,
+            "auth_enabled": auth_enabled(),
+            "demo_available": get_settings().guest_demo_enabled,
+            "demo_enabled": principal.demo_enabled,
+            "suggestions": SUGGESTED_QUESTIONS if principal.demo_enabled else [],
+        }
+        | _guest_ctx(session, principal)
+    )
+    if principal.is_guest:
+        ctx["max_upload_mb"] = get_settings().guest_max_upload_mb
     return templates.TemplateResponse(request, "index.html", ctx)
 
 
@@ -137,6 +156,7 @@ async def _guest_upload(request, file, session, principal):
             session.rollback()
             quota.release_upload(session, principal.guest_id)
     ctx = _documents_ctx(session, principal) | {"error": error, "message": message}
+    ctx |= _guest_ctx(session, principal) | {"oob_status": True}
     return templates.TemplateResponse(request, "partials/documents.html", ctx)
 
 
@@ -180,4 +200,5 @@ def chat(
             session.rollback()
             quota.release_question(session, principal.guest_id)
         ctx = {"question": question, "result": None, "error": exc.user_message}
+    ctx |= _guest_ctx(session, principal)
     return templates.TemplateResponse(request, "partials/message.html", ctx)

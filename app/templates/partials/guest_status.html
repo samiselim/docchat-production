@@ -1,0 +1,12 @@
+{# Guest Mode status bar. Re-rendered out-of-band (hx-swap-oob) after every guest chat/upload. #}
+<section id="guest-status" class="guest-bar" aria-label="Guest session" {% if oob %}hx-swap-oob="true"{% endif %}>
+  <div class="guest-badge"><span class="dot" aria-hidden="true"></span> Guest Mode</div>
+  <ul class="guest-usage">
+    <li><strong>{{ guest.questions_remaining }}</strong> of {{ guest.questions_limit }} questions remaining</li>
+    <li><strong>{{ guest.uploads_remaining }}</strong> of {{ guest.uploads_limit }} uploads remaining</li>
+    <li data-expires-in="{{ guest.seconds_left }}" class="guest-countdown">Session expires in <strong>{{ (guest.seconds_left / 60) | round(0, "ceil") | int }} minutes</strong></li>
+  </ul>
+  <form method="post" action="/guest/end" class="guest-end">
+    <button type="submit" class="secondary">End Session</button>
+  </form>
+</section>

@@ -22,3 +22,4 @@
   <p class="empty">No documents yet. Upload a PDF to get started.</p>
   {% endif %}
 </div>
+{% if guest and oob_status %}{% with oob = true %}{% include "partials/guest_status.html" %}{% endwith %}{% endif %}

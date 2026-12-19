@@ -79,11 +79,19 @@ def not_authenticated_handler(request: Request, exc: NotAuthenticated) -> Respon
     )
 
 
-def _login_ctx(request: Request, error: str | None = None) -> dict:
+def _login_ctx(request: Request, error: str | None = None, guest_error: str | None = None) -> dict:
+    s = get_settings()
     return {
         "error": error,
+        "guest_error": guest_error,
         "guest_enabled": guest_mod.guest_enabled(),
-        "guest_ttl": get_settings().guest_session_ttl_minutes,
+        "guest_ttl": s.guest_session_ttl_minutes,
+        "guest_limits": {
+            "questions": s.guest_max_questions,
+            "documents": s.guest_max_documents,
+            "upload_mb": s.guest_max_upload_mb,
+            "pages": s.guest_max_pages,
+        },
         "expired": request.query_params.get("expired") == "1",
         "ended": request.query_params.get("ended") == "1",
     }

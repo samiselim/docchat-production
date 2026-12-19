@@ -1,9 +1,9 @@
-<div class="msg user">{{ question }}</div>
+<div class="msg user" dir="auto">{{ question }}</div>
 {% if error %}
-<div class="msg bot error" role="alert">{{ error }}</div>
+<div class="msg bot error" role="alert" dir="auto">{{ error }}</div>
 {% else %}
 <div class="msg bot">
-  <div class="answer">{{ result.answer }}</div>
+  <div class="answer" dir="auto">{{ result.answer }}</div>
   {% set shown = result.citations | selectattr("cited") | list or result.citations %}
   {% if shown %}
   <details class="sources">
@@ -22,3 +22,4 @@
   {% if result.provider %}<div class="usage">{{ result.provider }} · {{ result.input_tokens }} in / {{ result.output_tokens }} out tokens</div>{% endif %}
 </div>
 {% endif %}
+{% if guest %}{% with oob = true %}{% include "partials/guest_status.html" %}{% endwith %}{% endif %}

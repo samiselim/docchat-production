@@ -133,11 +133,9 @@ def start(request: Request, db: Session = Depends(get_session)):
     try:
         check_new_session(db, hash_ip(ip))
     except QuotaExceeded as exc:
-        ctx = {
-            "error": exc.message,
-            "guest_enabled": True,
-            "guest_ttl": get_settings().guest_session_ttl_minutes,
-        }
+        from app.security import _login_ctx  # local import: security imports this module
+
+        ctx = _login_ctx(request, guest_error=exc.message)
         return templates.TemplateResponse(request, "login.html", ctx, status_code=429)
     token, _ = create_session(db, ip)
     request.session[SESSION_KEY] = token
