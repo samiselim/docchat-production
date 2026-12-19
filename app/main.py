@@ -1,30 +1,82 @@
 """FastAPI application entrypoint."""
 
+import logging
+import secrets
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI
-from fastapi.responses import JSONResponse
+from fastapi import Depends, FastAPI
+from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
+from starlette.middleware.sessions import SessionMiddleware
 
 from app import db
 from app.api import router as api_router
 from app.config import get_settings
 from app.embeddings import get_embedder
+from app.llm import get_llm
+from app.observability import RequestContextMiddleware, configure_logging
+from app.security import (
+    NotAuthenticated,
+    auth_enabled,
+    not_authenticated_handler,
+    require_api_auth,
+)
+from app.security import router as auth_router
 from app.ui import router as ui_router
+
+log = logging.getLogger("docchat")
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    settings = get_settings()
     # Load the embedding model once at startup so the first upload/query isn't slow.
     get_embedder()
+    llm = get_llm()
+    log.info(
+        "startup",
+        extra={
+            "environment": settings.environment,
+            "llm_provider": llm.provider,
+            "llm_model": llm.model,
+            "auth": auth_enabled(),
+        },
+    )
+    if not auth_enabled():
+        log.warning("ADMIN_PASSWORD not set: authentication is DISABLED (local dev only)")
     yield
+    log.info("shutdown")
 
 
 def create_app() -> FastAPI:
     settings = get_settings()
-    app = FastAPI(title=settings.app_name, version="0.1.0", lifespan=lifespan)
+    configure_logging(settings.log_level)
+    app = FastAPI(
+        title=settings.app_name,
+        version="0.1.0",
+        lifespan=lifespan,
+        docs_url=None if settings.is_production else "/docs",
+        redoc_url=None,
+    )
+
+    session_secret = settings.session_secret.get_secret_value() or secrets.token_urlsafe(32)
+    app.add_middleware(
+        SessionMiddleware,
+        secret_key=session_secret,
+        session_cookie="docchat_session",
+        max_age=settings.session_max_age_s,
+        same_site="lax",
+        https_only=settings.is_production,
+    )
+    # Added last => outermost: sees every request, including auth failures.
+    app.add_middleware(
+        RequestContextMiddleware,
+        max_body_bytes=(settings.max_upload_mb + 1) * 1024 * 1024,
+    )
+    app.add_exception_handler(NotAuthenticated, not_authenticated_handler)
 
     @app.get("/healthz", tags=["ops"])
     def healthz() -> dict:
@@ -33,17 +85,36 @@ def create_app() -> FastAPI:
 
     @app.get("/readyz", tags=["ops"])
     def readyz() -> JSONResponse:
-        """Readiness: dependencies (database) are reachable."""
-        ok = db.ping()
+        """Readiness: DB reachable and schema migrated to the version this build expects."""
+        db_ok = db.ping()
+        current, head = db.migration_current(), db.migration_head()
+        ok = db_ok and current == head
         return JSONResponse(
-            {"status": "ok" if ok else "unavailable", "database": ok},
+            {
+                "status": "ok" if ok else "unavailable",
+                "database": db_ok,
+                "migration": {"current": current, "expected": head},
+                "version": _version(),
+            },
             status_code=200 if ok else 503,
         )
 
+    @app.get("/metrics", tags=["ops"], include_in_schema=False)
+    def metrics() -> Response:
+        """Prometheus scrape endpoint. Not routed publicly by Traefik in production."""
+        return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
+
     app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
-    app.include_router(api_router)
+    app.include_router(auth_router)
+    app.include_router(api_router, dependencies=[Depends(require_api_auth)])
     app.include_router(ui_router)
     return app
+
+
+def _version() -> str:
+    import os
+
+    return os.environ.get("GIT_SHA", "dev")
 
 
 app = create_app()

@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.embeddings import get_embedder
 from app.models import Chunk, Document
+from app.observability import RETRIEVAL_LATENCY
 
 
 @dataclass(frozen=True)
@@ -27,6 +28,11 @@ def search(
     min_score: float = 0.0,
 ) -> list[RetrievedChunk]:
     """Return the top_k chunks most similar to `query`, optionally scoped to some documents."""
+    with RETRIEVAL_LATENCY.time():
+        return _search(session, query, top_k, document_ids, min_score)
+
+
+def _search(session, query, top_k, document_ids, min_score) -> list[RetrievedChunk]:
     qvec = get_embedder().embed_query(query)
     distance = Chunk.embedding.cosine_distance(qvec).label("distance")
     stmt = (

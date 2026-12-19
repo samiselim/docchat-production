@@ -15,9 +15,11 @@ from app.documents import delete_document, ingest_pdf, list_documents
 from app.ingest import InvalidDocument
 from app.llm import LLMError, get_llm
 from app.rag import answer_question
+from app.ratelimit import rate_limit
+from app.security import auth_enabled, require_ui_auth
 
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
-router = APIRouter(include_in_schema=False)
+router = APIRouter(include_in_schema=False, dependencies=[Depends(require_ui_auth)])
 
 
 def _documents_ctx(session: Session) -> dict:
@@ -33,6 +35,7 @@ def index(request: Request, session: Session = Depends(get_session)):
         "provider": llm.provider,
         "model": llm.model,
         "max_upload_mb": get_settings().max_upload_mb,
+        "auth_enabled": auth_enabled(),
     }
     return templates.TemplateResponse(request, "index.html", ctx)
 
@@ -42,7 +45,11 @@ def documents_partial(request: Request, session: Session = Depends(get_session))
     return templates.TemplateResponse(request, "partials/documents.html", _documents_ctx(session))
 
 
-@router.post("/ui/upload", response_class=HTMLResponse)
+@router.post(
+    "/ui/upload",
+    response_class=HTMLResponse,
+    dependencies=[Depends(rate_limit("upload", "rate_limit"))],
+)
 async def upload(request: Request, file: UploadFile, session: Session = Depends(get_session)):
     error = None
     try:
@@ -60,8 +67,7 @@ async def upload(request: Request, file: UploadFile, session: Session = Depends(
     except InvalidDocument as exc:
         error = str(exc)
     ctx = _documents_ctx(session) | {"error": error, "message": None if error else message}
-    response = templates.TemplateResponse(request, "partials/documents.html", ctx)
-    return response
+    return templates.TemplateResponse(request, "partials/documents.html", ctx)
 
 
 @router.delete("/ui/documents/{document_id}", response_class=HTMLResponse)
@@ -70,7 +76,11 @@ def remove(request: Request, document_id: int, session: Session = Depends(get_se
     return templates.TemplateResponse(request, "partials/documents.html", _documents_ctx(session))
 
 
-@router.post("/ui/chat", response_class=HTMLResponse)
+@router.post(
+    "/ui/chat",
+    response_class=HTMLResponse,
+    dependencies=[Depends(rate_limit("chat", "rate_limit"))],
+)
 def chat(
     request: Request,
     question: str = Form(min_length=1, max_length=2000),

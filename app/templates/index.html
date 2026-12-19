@@ -11,7 +11,7 @@
     <h2>Documents</h2>
     <form class="upload" hx-post="/ui/upload" hx-encoding="multipart/form-data"
           hx-target="#documents" hx-swap="outerHTML" hx-indicator="#upload-spinner"
-          hx-on::after-request="if(event.detail.successful) this.reset()">
+          data-reset-on-success>
       <label class="drop">
         <input type="file" name="file" accept="application/pdf,.pdf" required>
         <span>Choose a PDF (max {{ max_upload_mb }} MB)</span>
@@ -29,7 +29,7 @@
     </div>
     <form class="ask" hx-post="/ui/chat" hx-target="#messages" hx-swap="beforeend scroll:bottom"
           hx-indicator="#ask-spinner" hx-disabled-elt="find button"
-          hx-on::after-request="if(event.detail.successful) this.reset()">
+          data-reset-on-success>
       <input name="question" placeholder="e.g. What does the document say about backups?"
              maxlength="2000" required autocomplete="off">
       <button type="submit">Ask</button>

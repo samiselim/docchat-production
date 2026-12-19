@@ -73,11 +73,28 @@ def db_session(migrated_db):
         yield session
 
 
+@pytest.fixture(autouse=True)
+def _reset_rate_limiter():
+    from app.ratelimit import limiter
+
+    limiter.reset()
+    yield
+
+
 @pytest.fixture
-def client(db_session):
+def anon_client(db_session):
+    """Unauthenticated client."""
     from fastapi.testclient import TestClient
 
     from app.main import create_app
 
     with TestClient(create_app()) as c:
         yield c
+
+
+@pytest.fixture
+def client(anon_client):
+    """Client logged in as admin via the real /login flow (session cookie)."""
+    r = anon_client.post("/login", data={"password": "test-password"}, follow_redirects=False)
+    assert r.status_code == 303, r.text
+    return anon_client

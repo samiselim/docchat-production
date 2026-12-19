@@ -9,18 +9,33 @@ from app.config import get_settings
 from app.embeddings import get_embedder
 from app.ingest import InvalidDocument, chunk_pages, extract_pages, sha256
 from app.models import Chunk, Document
+from app.observability import CHUNKS_INGESTED, DOCS_INGESTED, INGEST_LATENCY
 
 log = logging.getLogger(__name__)
 
 
 def ingest_pdf(session: Session, filename: str, data: bytes) -> tuple[Document, bool]:
     """Ingest a PDF. Returns (document, created). Identical files are de-duplicated by hash."""
-    settings = get_settings()
     digest = sha256(data)
     existing = session.scalar(select(Document).where(Document.sha256 == digest))
     if existing:
         return existing, False
 
+    with INGEST_LATENCY.time():
+        doc = _build_document(filename, digest, data)
+    session.add(doc)
+    session.commit()
+    DOCS_INGESTED.inc()
+    CHUNKS_INGESTED.inc(len(doc.chunks))
+    log.info(
+        "document ingested",
+        extra={"document_id": doc.id, "pages": doc.num_pages, "chunks": len(doc.chunks)},
+    )
+    return doc, True
+
+
+def _build_document(filename: str, digest: str, data: bytes) -> Document:
+    settings = get_settings()
     pages = extract_pages(data)
     if len(pages) > settings.max_pages:
         raise InvalidDocument(f"PDF has {len(pages)} pages; the limit is {settings.max_pages}.")
@@ -39,13 +54,7 @@ def ingest_pdf(session: Session, filename: str, data: bytes) -> tuple[Document, 
         Chunk(ordinal=c.ordinal, page=c.page, content=c.content, embedding=v)
         for c, v in zip(text_chunks, vectors, strict=True)
     ]
-    session.add(doc)
-    session.commit()
-    log.info(
-        "document ingested",
-        extra={"document_id": doc.id, "pages": len(pages), "chunks": len(text_chunks)},
-    )
-    return doc, True
+    return doc
 
 
 def list_documents(session: Session) -> list[Document]:

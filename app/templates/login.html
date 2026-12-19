@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Sign in · docchat{% endblock %}
+{% block content %}
+<form class="panel login" method="post" action="/login">
+  <h2>Sign in</h2>
+  {% if error %}<div class="flash error" role="alert">{{ error }}</div>{% endif %}
+  <label for="password" class="docmeta">Admin password</label>
+  <input id="password" type="password" name="password" autocomplete="current-password" required autofocus>
+  <button type="submit">Sign in</button>
+</form>
+{% endblock %}

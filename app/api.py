@@ -13,6 +13,7 @@ from app.ingest import InvalidDocument
 from app.llm import LLMError, LLMRateLimitError
 from app.models import Chunk
 from app.rag import answer_question
+from app.ratelimit import rate_limit
 from app.retrieval import search
 
 router = APIRouter(prefix="/api")
@@ -49,7 +50,12 @@ def _chunk_counts(session: Session) -> dict[int, int]:
     return {doc_id: n for doc_id, n in rows}
 
 
-@router.post("/documents", response_model=DocumentOut, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/documents",
+    response_model=DocumentOut,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(rate_limit("upload", "rate_limit"))],
+)
 async def upload_document(file: UploadFile, session: Session = Depends(get_session)):
     data = await read_upload(file)
     try:
@@ -104,7 +110,11 @@ class SearchHit(BaseModel):
     content: str
 
 
-@router.post("/search", response_model=list[SearchHit])
+@router.post(
+    "/search",
+    response_model=list[SearchHit],
+    dependencies=[Depends(rate_limit("search", "rate_limit"))],
+)
 def search_chunks(body: SearchIn, session: Session = Depends(get_session)):
     hits = search(session, body.query, body.top_k, body.document_ids, get_settings().min_score)
     return [SearchHit(**h.__dict__) for h in hits]
@@ -134,7 +144,9 @@ class ChatOut(BaseModel):
     output_tokens: int
 
 
-@router.post("/chat", response_model=ChatOut)
+@router.post(
+    "/chat", response_model=ChatOut, dependencies=[Depends(rate_limit("chat", "rate_limit"))]
+)
 def chat(body: ChatIn, session: Session = Depends(get_session)):
     try:
         result = answer_question(session, body.question, body.document_ids)

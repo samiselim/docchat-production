@@ -2,7 +2,7 @@
 
 from functools import lru_cache
 
-from pydantic import SecretStr
+from pydantic import SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -14,6 +14,15 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
 
     database_url: str = "postgresql+psycopg://docchat:docchat@localhost:5432/docchat"
+
+    # Auth: single admin password. Empty => auth disabled (refused in production).
+    admin_password: SecretStr = SecretStr("")
+    session_secret: SecretStr = SecretStr("")
+    session_max_age_s: int = 7 * 24 * 3600
+
+    # Rate limits (per client IP, sliding window)
+    rate_limit: str = "30/minute"
+    login_rate_limit: str = "5/minute"
 
     # Uploads / ingestion
     max_upload_mb: int = 10
@@ -39,6 +48,19 @@ class Settings(BaseSettings):
     gemini_api_key: SecretStr = SecretStr("")
     anthropic_api_key: SecretStr = SecretStr("")
     openai_api_key: SecretStr = SecretStr("")
+
+    @property
+    def is_production(self) -> bool:
+        return self.environment.lower() in {"prod", "production"}
+
+    @model_validator(mode="after")
+    def _production_guards(self) -> "Settings":
+        if self.is_production:
+            if len(self.admin_password.get_secret_value()) < 12:
+                raise ValueError("ADMIN_PASSWORD must be set (>= 12 chars) in production")
+            if len(self.session_secret.get_secret_value()) < 32:
+                raise ValueError("SESSION_SECRET must be set (>= 32 chars) in production")
+        return self
 
 
 @lru_cache

@@ -6,7 +6,8 @@ from dataclasses import dataclass, field
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.llm import get_llm
+from app.llm import LLMError, LLMRateLimitError, get_llm
+from app.observability import LLM_ERRORS, LLM_LATENCY, LLM_TOKENS
 from app.retrieval import RetrievedChunk, search
 
 SYSTEM_PROMPT = """You are a careful assistant answering questions about the user's documents.
@@ -61,9 +62,18 @@ def answer_question(
         # Nothing relevant: don't spend LLM quota on an ungrounded answer.
         return ChatAnswer(answer=NO_CONTEXT_ANSWER)
 
-    resp = get_llm().generate(
-        SYSTEM_PROMPT, build_prompt(question, hits), settings.llm_max_output_tokens
-    )
+    llm = get_llm()
+    try:
+        resp = llm.generate(
+            SYSTEM_PROMPT, build_prompt(question, hits), settings.llm_max_output_tokens
+        )
+    except LLMError as exc:
+        kind = "rate_limited" if isinstance(exc, LLMRateLimitError) else "error"
+        LLM_ERRORS.labels(llm.provider, kind).inc()
+        raise
+    LLM_LATENCY.labels(resp.provider, resp.model).observe(resp.latency_s)
+    LLM_TOKENS.labels(resp.provider, resp.model, "input").inc(resp.input_tokens)
+    LLM_TOKENS.labels(resp.provider, resp.model, "output").inc(resp.output_tokens)
     cited_ns = {int(n) for n in _CITE_RE.findall(resp.text)}
     citations = [
         Citation(

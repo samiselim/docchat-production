@@ -54,3 +54,5 @@ input[type=text], input:not([type]), input[type=password] { font: inherit; color
 .htmx-indicator { display: none; color: var(--muted); font-size: 13px; }
 .htmx-request .htmx-indicator, .htmx-request.htmx-indicator { display: inline; }
 .login { max-width: 360px; margin: 12vh auto; display: grid; gap: 12px; }
+.toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--err);
+  color: #fff; padding: 10px 16px; border-radius: 8px; font-size: 14px; box-shadow: 0 4px 16px rgb(0 0 0 / .2); }
