@@ -1,0 +1,121 @@
+# Production stack (single VM). Deployed to /opt/docchat by scripts/deploy.sh.
+#   IMAGE_TAG=<git sha> docker compose -f docker-compose.prod.yml up -d
+# Required in .env: DOMAIN, ACME_EMAIL, POSTGRES_PASSWORD, ADMIN_PASSWORD, SESSION_SECRET.
+name: docchat
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "10m", max-file: "5" }
+
+services:
+  traefik:
+    image: traefik:v3.6
+    restart: unless-stopped
+    command:
+      - --providers.docker=true
+      - --providers.docker.exposedbydefault=false
+      - --providers.docker.network=docchat_web
+      - --entrypoints.web.address=:80
+      - --entrypoints.web.http.redirections.entrypoint.to=websecure
+      - --entrypoints.web.http.redirections.entrypoint.scheme=https
+      - --entrypoints.websecure.address=:443
+      - --entrypoints.websecure.http.tls.certresolver=le
+      - --certificatesresolvers.le.acme.email=${ACME_EMAIL:?set ACME_EMAIL}
+      - --certificatesresolvers.le.acme.storage=/letsencrypt/acme.json
+      - --certificatesresolvers.le.acme.httpchallenge.entrypoint=web
+      - --certificatesresolvers.le.acme.caserver=${ACME_CA_SERVER:-https://acme-v02.api.letsencrypt.org/directory}
+      - --entrypoints.metrics.address=:8082
+      - --metrics.prometheus=true
+      - --metrics.prometheus.entrypoint=metrics
+      - --accesslog=true
+      - --accesslog.format=json
+      - --log.format=json
+      - --global.sendanonymoususage=false
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - letsencrypt:/letsencrypt
+    networks: [web]
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+
+  app:
+    image: ${IMAGE_REPO:-ghcr.io/samiselim/docchat-production}:${IMAGE_TAG:?set IMAGE_TAG}
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      ENVIRONMENT: production
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-docchat}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-docchat}
+      GIT_SHA: ${IMAGE_TAG}
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [web, internal]
+    read_only: true
+    tmpfs: ["/tmp:size=64m"]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    deploy:
+      resources:
+        limits: { cpus: "1.5", memory: 2g }
+    labels:
+      - traefik.enable=true
+      # /metrics is scraped on the internal network only; never routed publicly.
+      - traefik.http.routers.app.rule=Host(`${DOMAIN:?set DOMAIN}`) && !PathPrefix(`/metrics`)
+      - traefik.http.routers.app.entrypoints=websecure
+      - traefik.http.routers.app.tls.certresolver=le
+      - traefik.http.routers.app.middlewares=app-hsts,app-ratelimit,app-bodylimit
+      - traefik.http.services.app.loadbalancer.server.port=8000
+      - traefik.http.services.app.loadbalancer.healthcheck.path=/healthz
+      - traefik.http.services.app.loadbalancer.healthcheck.interval=10s
+      - traefik.http.middlewares.app-hsts.headers.stsSeconds=31536000
+      - traefik.http.middlewares.app-hsts.headers.stsIncludeSubdomains=true
+      - traefik.http.middlewares.app-ratelimit.ratelimit.average=20
+      - traefik.http.middlewares.app-ratelimit.ratelimit.burst=40
+      - traefik.http.middlewares.app-bodylimit.buffering.maxRequestBodyBytes=12582912
+    logging: *logging
+
+  db:
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-docchat}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-docchat}
+    command:
+      - postgres
+      - -c
+      - shared_buffers=512MB
+      - -c
+      - effective_cache_size=2GB
+      - -c
+      - maintenance_work_mem=256MB
+      - -c
+      - max_connections=50
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks: [internal]
+    shm_size: 256m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    security_opt: ["no-new-privileges:true"]
+    deploy:
+      resources:
+        limits: { memory: 3g }
+    logging: *logging
+
+networks:
+  web:
+    name: docchat_web
+  internal:
+    name: docchat_internal
+    internal: true
+
+volumes:
+  pgdata:
+  letsencrypt:

@@ -26,6 +26,20 @@ migrate: ## Apply DB migrations to the local stack
 test: db ## Run tests (needs Postgres)
 	uv run pytest
 
+IMAGE_REPO ?= ghcr.io/samiselim/docchat-production
+GIT_SHA    ?= $(shell git rev-parse --short=12 HEAD)
+PLATFORMS  ?= linux/amd64,linux/arm64
+
+image: ## Build the image for the local platform
+	docker build --build-arg GIT_SHA=$(GIT_SHA) -t $(IMAGE_REPO):$(GIT_SHA) -t docchat:local .
+
+image-multiarch: ## Build amd64+arm64 with buildx and push to GHCR (needs `docker login ghcr.io`)
+	docker buildx build --platform $(PLATFORMS) --build-arg GIT_SHA=$(GIT_SHA) \
+		-t $(IMAGE_REPO):$(GIT_SHA) --push .
+
+scan: image ## Trivy scan (fails on fixable HIGH/CRITICAL)
+	trivy image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 $(IMAGE_REPO):$(GIT_SHA)
+
 lint: ## Lint + format check
 	uv run ruff check .
 	uv run ruff format --check .

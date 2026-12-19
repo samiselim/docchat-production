@@ -22,7 +22,8 @@ ARG EMBEDDING_MODEL
 COPY --from=ghcr.io/astral-sh/uv:0.12.10 /uv /usr/local/bin/uv
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv venv /tmp/v && VIRTUAL_ENV=/tmp/v uv pip install fastembed==0.10.0
-RUN /tmp/v/bin/python -c "from fastembed import TextEmbedding; TextEmbedding('${EMBEDDING_MODEL}', cache_dir='/opt/models')"
+RUN /tmp/v/bin/python -c "from fastembed import TextEmbedding; TextEmbedding('${EMBEDDING_MODEL}', cache_dir='/opt/models')" \
+ && chmod -R a+rX /opt/models
 
 # ---------- runtime: slim, non-root, no build tooling ----------
 FROM ${PYTHON_IMAGE} AS runtime
@@ -39,6 +40,10 @@ ENV PATH=/opt/venv/bin:$PATH \
     EMBEDDING_MODEL=${EMBEDDING_MODEL} \
     EMBEDDING_CACHE_DIR=/opt/models \
     HF_HUB_OFFLINE=1
+# Pull in Debian security fixes newer than the base image (Trivy gate fails on fixable HIGH/CRITICAL).
+RUN apt-get update \
+ && apt-get upgrade -y --no-install-recommends \
+ && rm -rf /var/lib/apt/lists/*
 RUN groupadd --system --gid 10001 app \
  && useradd --system --uid 10001 --gid app --home-dir /app --shell /usr/sbin/nologin app
 WORKDIR /app
