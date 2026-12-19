@@ -113,7 +113,7 @@ documents=… chunks=…`.
 | `GUEST_MAX_CHUNKS` | `120` | `120` | No | Guest text-size cap | Yes |
 | `GUEST_MAX_QUESTIONS` | `10` | `10` | No | Questions per session | Yes |
 | `GUEST_MAX_OUTPUT_TOKENS` | `512` | `512` | No | Guest answer length | Yes |
-| `GUEST_MAX_SESSIONS_PER_IP_PER_DAY` | `3` | `3` (raise to about 10 if many visitors share a corporate NAT) | No | Abuse control | Yes |
+| `GUEST_MAX_SESSIONS_PER_IP_PER_DAY` | `10` | `10` (leaves room for visitors behind a shared corporate NAT; lower it if abused) | No | Abuse control | Yes |
 | `GUEST_GLOBAL_DAILY_QUESTIONS` | `100` | Below your Gemini daily request quota minus admin usage | No | Protects the LLM quota | Yes |
 | `GUEST_MAX_CONCURRENT_PROCESSING` | `2` | `2` | No | CPU protection while embedding | Yes |
 | `GUEST_CLEANUP_INTERVAL_MINUTES` | `15` | `15` | No | Cleanup cadence | Yes |
@@ -137,7 +137,7 @@ GUEST_SESSION_TTL_MINUTES=30
 GUEST_MAX_DOCUMENTS=2
 GUEST_MAX_UPLOAD_MB=5
 GUEST_MAX_QUESTIONS=10
-GUEST_MAX_SESSIONS_PER_IP_PER_DAY=3
+GUEST_MAX_SESSIONS_PER_IP_PER_DAY=10
 GUEST_GLOBAL_DAILY_QUESTIONS=100
 GUEST_MAX_CONCURRENT_PROCESSING=2
 GUEST_CLEANUP_INTERVAL_MINUTES=15

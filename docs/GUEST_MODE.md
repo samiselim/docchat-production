@@ -134,7 +134,7 @@ All values are validated at startup (out-of-range values stop the app with a cle
 | `GUEST_MAX_CHUNKS` | `120` | 1–10000 | Text-size cap, checked **before** embedding |
 | `GUEST_MAX_QUESTIONS` | `10` | 1–1000 | Questions per session |
 | `GUEST_MAX_OUTPUT_TOKENS` | `512` | 64–8192 | LLM answer budget for guests (admin keeps `LLM_MAX_OUTPUT_TOKENS`) |
-| `GUEST_MAX_SESSIONS_PER_IP_PER_DAY` | `3` | 1–10000 | New sessions per hashed client IP per day |
+| `GUEST_MAX_SESSIONS_PER_IP_PER_DAY` | `10` | 1–10000 | New sessions per hashed client IP per day |
 | `GUEST_GLOBAL_DAILY_QUESTIONS` | `100` | 1–1000000 | All guests together, per day. Keep it below your LLM provider's daily quota. |
 | `GUEST_MAX_CONCURRENT_PROCESSING` | `2` | 1–32 | Simultaneous guest PDF ingests (advisory-lock slots) |
 | `GUEST_CLEANUP_INTERVAL_MINUTES` | `15` | 1–1440 | Cleanup cadence |

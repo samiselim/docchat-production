@@ -30,7 +30,7 @@ class Settings(BaseSettings):
     guest_max_documents: int = Field(default=2, ge=1, le=50)
     guest_max_upload_mb: int = Field(default=5, ge=1, le=100)
     guest_max_questions: int = Field(default=10, ge=1, le=1000)
-    guest_max_sessions_per_ip_per_day: int = Field(default=3, ge=1, le=10000)
+    guest_max_sessions_per_ip_per_day: int = Field(default=10, ge=1, le=10000)
     guest_global_daily_questions: int = Field(default=100, ge=1, le=1_000_000)
     guest_max_concurrent_processing: int = Field(default=2, ge=1, le=32)
     guest_max_pages: int = Field(default=20, ge=1, le=1000)
