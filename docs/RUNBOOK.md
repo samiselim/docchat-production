@@ -15,6 +15,9 @@ Production layout on the VM:
     └── pre-deploy/               snapshot before every deploy (last 5)
 ```
 
+The first production deployment, including issues hit and open items, is recorded in
+[OCI_PRODUCTION_DEPLOYMENT.md](OCI_PRODUCTION_DEPLOYMENT.md).
+
 Shortcut used below: `ssh deploy@$HOST` and `cd /opt/docchat`. Compose commands need the
 deployed tag: `export IMAGE_TAG=$(cat .deploy/current_tag)`.
 
@@ -63,6 +66,13 @@ Then revert the commit on `main` so the next CD run doesn't redeploy it.
 
 `restore.sh` targets a **scratch database** by default, so rehearsals are always safe.
 
+For `--from-oci` over SSH, first load the bucket settings and the pipx `PATH`; the systemd backup
+unit sets these but an interactive shell does not
+([background](OCI_PRODUCTION_DEPLOYMENT.md#11-restore-rehearsal)):
+```bash
+set -a; . /etc/docchat/backup.env; set +a; export PATH="$HOME/.local/bin:$PATH"
+```
+
 ```bash
 cd /opt/docchat
 scripts/restore.sh --latest                                  # newest local dump -> scratch DB, verify
@@ -73,6 +83,7 @@ scripts/restore.sh backups/pre-deploy/<ts>.dump              # specific file
 To **replace the live database** (stops the app, restores, verifies, restarts):
 ```bash
 set -a; . /etc/docchat/backup.env; set +a          # OCI bucket settings, for --from-oci
+export PATH="$HOME/.local/bin:$PATH"               # oci CLI (pipx) for the deploy user
 scripts/restore.sh --from-oci latest --into-live --yes
 ```
 
@@ -112,5 +123,7 @@ After any rotation: `curl -fsS https://<domain>/readyz` and log in once.
 | Chat says "rate-limiting" | Gemini free-tier quota. Grafana → LLM errors. Wait, or switch `LLM_PROVIDER` |
 | Slow answers | Grafana → LLM latency vs. retrieval latency. LLM latency is outside our control |
 | Disk filling | `docker system df`; `du -sh backups/*`; Prometheus retention is capped at 2 GB |
+| `oci: command not found` in an SSH session | Add `~/.local/bin` to `PATH` and load `/etc/docchat/backup.env` (see Restore) |
+| Instance create fails with "Out of host capacity" | Run a capacity report per AD and consider the E5 fallback: [deployment record §4](OCI_PRODUCTION_DEPLOYMENT.md#4-terraform-and-the-a1-capacity-incident) |
 | Brute force on SSH | `sudo fail2ban-client status sshd` |
 | Logs | `docker compose logs app \| jq 'select(.level=="error")'`. Every line has a `request_id`, which is also returned in the `X-Request-ID` header |

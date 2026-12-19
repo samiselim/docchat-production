@@ -147,7 +147,9 @@ accounts, is in **[docs/SETUP_STEPS.md](docs/SETUP_STEPS.md)**.
 ![terraform plan for OCI and AWS without any cloud account](docs/assets/terraform-plan.gif)
 
 Day-2 operations (deploy, rollback, restore, rotating secrets, triage) are in
-**[docs/RUNBOOK.md](docs/RUNBOOK.md)**.
+**[docs/RUNBOOK.md](docs/RUNBOOK.md)**. The record of the actual first production deployment
+(A1 capacity incident, E5 fallback, backup and restore evidence, open items) is in
+**[docs/OCI_PRODUCTION_DEPLOYMENT.md](docs/OCI_PRODUCTION_DEPLOYMENT.md)**.
 
 ## Observability
 

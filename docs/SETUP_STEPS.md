@@ -6,6 +6,9 @@ OCI and AWS, cloud-init schema validation, and a local deploy → rollback rehea
 need your accounts or create real cloud resources. Do them in order. Total time is about 45 minutes,
 not counting OCI capacity waits.
 
+> For what happened during the real first deployment (capacity diagnosis, E5 fallback, issues
+> hit and their fixes), see [OCI_PRODUCTION_DEPLOYMENT.md](OCI_PRODUCTION_DEPLOYMENT.md).
+
 > Cost: every step stays within free tiers (Oracle Cloud Always Free, DuckDNS, GHCR, GitHub
 > Actions on a public repo, Gemini API free tier). The AWS module is **never applied**; it is
 > planned in CI only.
@@ -57,6 +60,8 @@ make oci-apply        # = scripts/oci-apply-retry.sh
 
 ### 4b. Temporary fallback: AMD64 `VM.Standard.E5.Flex` (billable)
 If A1 stays out of capacity in every AD, the same module can create an AMD64 E5 VM instead.
+Check which shapes have capacity first with the OCI capacity report
+([how it was done](OCI_PRODUCTION_DEPLOYMENT.md#diagnose-capacity-before-retrying)).
 The app images are multi-arch, the image lookup follows the shape, and cloud-init detects the
 architecture at runtime, so nothing else changes.
 
@@ -82,7 +87,8 @@ memory_gb      = 12                       # project cap: 12 (any shape)
   3. Update the `DEPLOY_HOST` and `DEPLOY_KNOWN_HOSTS` secrets, copy `/opt/docchat/.env` across,
      and run the CD workflow.
   4. `ssh deploy@<new-ip> '/opt/docchat/scripts/restore.sh --from-oci latest --into-live --yes'`
-     (export the values from `/etc/docchat/backup.env` first).
+     (export the values from `/etc/docchat/backup.env` and add `~/.local/bin` to `PATH` first,
+     as in §9).
 
   The dynamic group (backup permissions) follows the new instance automatically, because its
   matching rule references `oci_core_instance.app.id`.
@@ -140,8 +146,13 @@ Open `https://status.<domain>` and create the admin account. Then add:
 ## 9. Verify backups (2 min)
 ```bash
 ssh ubuntu@<ip> 'sudo systemctl start docchat-backup.service && journalctl -u docchat-backup -n 20'
-ssh deploy@<ip> '/opt/docchat/scripts/restore.sh --from-oci latest'   # rehearsal into a scratch DB
+# Rehearsal into a scratch DB. A non-interactive SSH session lacks the pipx PATH (oci CLI) and
+# the OCI_* bucket settings that the systemd unit provides, so load both first.
+ssh deploy@<ip> 'set -a; . /etc/docchat/backup.env; set +a; export PATH="$HOME/.local/bin:$PATH";
+  /opt/docchat/scripts/restore.sh --from-oci latest'
 ```
+Never add `--into-live --yes` to a rehearsal. A guarded version of this rehearsal, with the
+evidence to keep, is in [OCI_PRODUCTION_DEPLOYMENT.md §11](OCI_PRODUCTION_DEPLOYMENT.md#11-restore-rehearsal).
 
 ## 10. Optional hardening
 - Remote Terraform state: create a bucket and use the OCI S3-compatible endpoint as an `s3`
