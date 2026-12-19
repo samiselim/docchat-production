@@ -82,7 +82,8 @@ def test_end_session(anon_client, db_session, guest_mode):
     r = anon_client.post("/guest/end", follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"] == "/login?ended=1"
     assert anon_client.get("/guest/session").status_code == 401
-    assert db_session.scalar(select(GuestSession.ended_at)) is not None
+    # Ending a session denies access immediately and purges its row right away (cleanup job).
+    assert db_session.scalars(select(GuestSession)).all() == []
     assert "Guest session ended" in anon_client.get("/login?ended=1").text
 
 

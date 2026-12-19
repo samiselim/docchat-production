@@ -1,5 +1,6 @@
 """FastAPI application entrypoint."""
 
+import asyncio
 import logging
 import secrets
 from collections.abc import AsyncIterator
@@ -14,6 +15,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from app import db
 from app.api import router as api_router
+from app.cleanup import cleanup_loop
 from app.config import get_settings
 from app.embeddings import get_embedder
 from app.guest import router as guest_router
@@ -50,7 +52,10 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     )
     if not auth_enabled():
         log.warning("ADMIN_PASSWORD not set: authentication is DISABLED (local dev only)")
+    # Always runs (even with guest mode off) so leftover expired guest data is still purged.
+    cleaner = asyncio.create_task(cleanup_loop(settings.guest_cleanup_interval_minutes * 60))
     yield
+    cleaner.cancel()
     log.info("shutdown")
 
 

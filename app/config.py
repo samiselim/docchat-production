@@ -36,6 +36,7 @@ class Settings(BaseSettings):
     guest_max_pages: int = Field(default=20, ge=1, le=1000)
     guest_max_chunks: int = Field(default=120, ge=1, le=10000)
     guest_max_output_tokens: int = Field(default=512, ge=64, le=8192)
+    guest_cleanup_interval_minutes: int = Field(default=15, ge=1, le=1440)
 
     # Uploads / ingestion
     max_upload_mb: int = 10

@@ -13,6 +13,7 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
+from app import guest as guest_mod
 from app import quota
 from app.access import Principal, ui_principal
 from app.api import _chunk_counts, read_upload
@@ -109,6 +110,8 @@ async def _guest_upload(request, file, session, principal):
     try:
         data = await read_upload(file, max_mb=s.guest_max_upload_mb)
         with quota.processing_slot():  # raises QuotaExceeded -> 429 when busy
+            if not guest_mod.lock_active(session, principal.guest_id):
+                raise HTTPException(401, "Your guest session has expired.")
             doc, created = await run_in_threadpool(
                 partial(
                     ingest_pdf,

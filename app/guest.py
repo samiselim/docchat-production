@@ -18,7 +18,9 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
+from app.cleanup import cleanup_expired
 from app.config import get_settings
 from app.db import get_session
 from app.models import GuestSession
@@ -87,6 +89,24 @@ def end_session(db: Session, token: str | None) -> bool:
     return result.rowcount > 0
 
 
+def lock_active(db: Session, guest_id: str) -> bool:
+    """Key-share lock the session row for the current transaction if it is still active.
+
+    Held while a guest upload is processed so the cleanup job (FOR UPDATE SKIP LOCKED) cannot
+    delete the session underneath it.
+    """
+    row = db.execute(
+        select(GuestSession.id)
+        .where(
+            GuestSession.id == guest_id,
+            GuestSession.ended_at.is_(None),
+            GuestSession.expires_at > func.now(),
+        )
+        .with_for_update(read=True, key_share=True)  # FOR KEY SHARE
+    ).first()
+    return row is not None
+
+
 def seconds_left(db: Session, guest: GuestSession) -> int:
     remaining = db.scalar(select(func.extract("epoch", guest.expires_at - func.now())))
     return max(0, int(remaining or 0))
@@ -126,9 +146,13 @@ def start(request: Request, db: Session = Depends(get_session)):
 
 
 @router.post("/end")
-def end(request: Request, db: Session = Depends(get_session)):
-    end_session(db, request.session.get(SESSION_KEY))
+async def end(request: Request, db: Session = Depends(get_session)):
+    token = request.session.get(SESSION_KEY)
     request.session.clear()
+    if token:
+        await run_in_threadpool(end_session, db, token)
+        # Purge right away (best effort); the periodic job retries anything still in use.
+        await run_in_threadpool(cleanup_expired, hash_token(token))
     return RedirectResponse("/login?ended=1", status_code=status.HTTP_303_SEE_OTHER)
 
 
