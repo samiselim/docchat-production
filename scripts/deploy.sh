@@ -15,6 +15,12 @@ set -euo pipefail
 # Lives in <app-dir>/scripts/; everything runs from <app-dir> (e.g. /opt/docchat).
 cd "$(dirname "$0")/.."
 COMPOSE=(docker compose -f docker-compose.prod.yml)
+INFRA_SERVICES=(db traefik)
+# Monitoring overlay is enabled once GRAFANA_ADMIN_PASSWORD is configured in .env.
+if [[ -f docker-compose.monitoring.yml ]] && grep -qE '^GRAFANA_ADMIN_PASSWORD=.+' .env 2>/dev/null; then
+  COMPOSE+=(-f docker-compose.monitoring.yml)
+  INFRA_SERVICES+=(prometheus grafana uptime-kuma)
+fi
 STATE_CURRENT=.deploy/current_tag
 STATE_PREVIOUS=.deploy/previous_tag
 HISTORY=.deploy/history.log
@@ -72,8 +78,10 @@ deploy() {
   log "deploying $tag (current: $(current_tag || echo none))"
 
   export IMAGE_TAG=$tag
-  "${COMPOSE[@]}" pull --quiet app
-  "${COMPOSE[@]}" up -d --wait db traefik
+  if [[ "${PULL:-yes}" == yes ]]; then
+    "${COMPOSE[@]}" pull --quiet app
+  fi
+  "${COMPOSE[@]}" up -d --wait --remove-orphans "${INFRA_SERVICES[@]}"
 
   if [[ -n "$(current_tag)" ]]; then
     snapshot_db
