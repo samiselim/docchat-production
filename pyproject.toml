@@ -5,7 +5,7 @@ description = "AI document chat (RAG) deployed like a production service"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "alembic>=1.20.1",
-    "fastapi>=0.168.3",
+    "fastapi>=0.168.4",
     "fastembed>=0.10.0",
     "httpx>=0.29.0",
     "itsdangerous>=2.2.0",
@@ -14,7 +14,7 @@ dependencies = [
     "prometheus-client>=0.27.0",
     "psycopg[binary]>=3.3.10",
     "pydantic-settings>=2.16.4",
-    "pypdf>=7.4.1",
+    "pypdf>=7.4.2",
     "python-multipart>=0.0.37",
     "sqlalchemy>=2",
     "uvicorn[standard]>=0.58.0",
